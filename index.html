@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4xle | Portfolio</title>
+  <meta name="description" content="Portfolio of work by 4xle.">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #1a1a1a;
+      --muted: #666666;
+      --card: #f5f5f7;
+      --accent: #2563eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --fg: #eaeaea;
+        --muted: #9a9a9a;
+        --card: #1c1d21;
+        --accent: #6ea0ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 48px 16px; }
+    h1 { font-size: 2rem; margin: 0 0 4px; }
+    h2 { font-size: 1.25rem; margin: 40px 0 12px; }
+    p { margin: 0 0 12px; }
+    .tagline { color: var(--muted); }
+    a { color: var(--accent); }
+    .links a { margin-right: 16px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .card { background: var(--card); border-radius: 10px; padding: 16px; }
+    .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+    .card p { color: var(--muted); font-size: 0.95rem; }
+    .tags { font-size: 0.8rem; color: var(--muted); }
+    footer { margin-top: 56px; color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>4xle</h1>
+      <p class="tagline">Software engineer. Replace this line with your one-sentence pitch.</p>
+      <p class="links">
+        <a href="https://github.com/4xle">GitHub</a>
+        <a href="mailto:you@example.com">Email</a>
+      </p>
+    </header>
+
+    <section>
+      <h2>About</h2>
+      <p>Two or three sentences: what you build, what you care about, what you're looking for.</p>
+    </section>
+
+    <section>
+      <h2>Projects</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Project One</h3>
+          <p>What it does and the impact. One or two lines.</p>
+          <p class="tags">Python · Django · PostgreSQL</p>
+          <a href="#">Repo</a>
+        </article>
+        <article class="card">
+          <h3>Project Two</h3>
+          <p>What it does and the impact. One or two lines.</p>
+          <p class="tags">React · TypeScript</p>
+          <a href="#">Demo</a>
+        </article>
+        <article class="card">
+          <h3>Project Three</h3>
+          <p>What it does and the impact. One or two lines.</p>
+          <p class="tags">AWS · CDK</p>
+          <a href="#">Write-up</a>
+        </article>
+      </div>
+    </section>
+
+    <footer>&copy; 2026 4xle</footer>
+  </main>
+</body>
+</html>
