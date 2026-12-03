@@ -10,7 +10,7 @@ native GitHub Pages Jekyll build (no remote theme, only Pages-supported plugins)
 | `professional/<slug>/index.md` | Project page (`layout: project`) |
 | `professional/<slug>/deep-dive.md` | Long-form write-up (`layout: deep-dive`) |
 | `professional/<slug>/example/` | Self-contained example package with tests. Browsed on GitHub; not part of the built site |
-| `assets/animations/<slug>/` | Interactive HTML animations |
+| `assets/animations/<slug>/` | HTML animation sources (video frames) and the graph explorer |
 | `assets/media/<slug>/` | Rendered clips (`.webm`, `.mp4`) and posters (`.png`) |
 | `academic/` | Academic page (in progress) |
 | `_layouts/`, `_includes/`, `_sass/`, `assets/css`, `assets/js` | Theme |

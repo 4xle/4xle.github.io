@@ -9,7 +9,7 @@ layout: default
 {%- assign anim_prefix = 'assets/animations/' | append: slug | append: '/' -%}
 {%- assign anims = "" | split: "" -%}
 {%- for f in site.static_files -%}
-  {%- if f.extname == ".html" and f.path contains anim_prefix -%}{%- assign anims = anims | push: f -%}{%- endif -%}
+  {%- if f.extname == ".html" and f.path contains anim_prefix and f.basename != "overview" and f.basename != "internals" -%}{%- assign anims = anims | push: f -%}{%- endif -%}
 {%- endfor -%}
 {%- for p in projects -%}
   {%- if p.url == page.url -%}
@@ -71,19 +71,17 @@ layout: default
       <span class="link-tile__t">Example code on GitHub <span aria-hidden="true">↗</span></span>
       <span class="link-tile__d">A small, self-contained re-implementation with tests, on synthetic data.</span>
     </a>
+    {%- if anims.size > 0 %}
     <div class="link-tile link-tile--list">
       <span class="link-tile__k">Explore</span>
-      <span class="link-tile__t">Interactive animations</span>
+      <span class="link-tile__t">Interactive</span>
       <ul>
-        {%- if anims.size > 0 %}
-          {%- for f in anims %}
-          <li><a href="{{ f.path | relative_url }}" target="_blank" rel="noopener">{{ f.basename | replace: '-', ' ' | replace: '_', ' ' | capitalize }}<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a></li>
-          {%- endfor %}
-        {%- else %}
-          <li><a href="{{ '/assets/animations/' | append: slug | append: '/overview.html' | relative_url }}" target="_blank" rel="noopener">Overview<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a></li>
-        {%- endif %}
+        {%- for f in anims %}
+        <li><a href="{{ f.path | relative_url }}" target="_blank" rel="noopener">{{ f.basename | replace: '-', ' ' | replace: '_', ' ' | capitalize }}<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a></li>
+        {%- endfor %}
       </ul>
     </div>
+    {%- endif %}
   </section>
 
   {%- if prev or next %}

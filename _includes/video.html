@@ -1,6 +1,6 @@
 {%- comment -%}
   Looping, muted explainer clip with a poster, play/pause toggle and a link to
-  the interactive HTML version.
+  (no link to the HTML source page).
 
   Params:
     name     (required) file stem, e.g. "overview" -> overview.webm / .mp4 / .png
@@ -40,6 +40,5 @@
   {%- endif %}
   <figcaption class="media-caption">
     {%- if include.caption %}<span class="media-caption__text">{{ include.caption | markdownify | remove: '<p>' | remove: '</p>' | strip }}</span>{% endif %}
-    <a class="media-caption__link" href="{{ interactive }}" target="_blank" rel="noopener">Open interactive version<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a>
   </figcaption>
 </figure>
