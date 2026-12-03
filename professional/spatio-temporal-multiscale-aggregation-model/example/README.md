@@ -1,6 +1,6 @@
 # monthly-index
 
-A small, generic re-implementation of a production idea, with extra robustness features added: a **monthly raster
+A small, generic from-scratch version of a production idea, with extra robustness features added: a **monthly raster
 index** lands in an object store, one file per month, and a set of jobs turns
 it into a **per-parcel time series** plus **1-month and 12-month anomaly
 assessments**. Everything runs offline on synthetic data.
@@ -23,7 +23,7 @@ scheduler     monthly tick: previous full month, wait if unpublished, catch up
 ## Run it
 
 ```bash
-uv run pytest                                 # offline test suite
+uv run pytest                                 # tests
 uv run monthly-index demo --out /tmp/mi-demo  # end-to-end on synthetic data
 ```
 

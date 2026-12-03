@@ -23,7 +23,7 @@ A failover path in the streaming gateway, built around one rule: **a request may
 
 - Before the first chunk reaches the client, any failure (an error or silence past a first-chunk timeout) is invisible, so the gateway quietly retries on the backup provider.
 - After the first chunk, a failure ends the request honestly as *interrupted*. The partial answer stands and the backup is never called.
-- In the shipped version, the backup provider's SDK ran in a subprocess whose environment had the primary's key blanked out and which used its own least-privilege credential. In this reimplementation, each provider's subprocess gets an allowlisted environment containing only its own credentials.
+- In the shipped version, the backup provider's SDK ran in a subprocess whose environment had the primary's key blanked out and which used its own least-privilege credential. In the example, each provider's subprocess gets an allowlisted environment containing only its own credentials.
 
 ## How it works
 
@@ -37,7 +37,7 @@ The fallback ran in production as the guard against provider outages. A few mont
 
 Two bugs found during review shaped the design, and both are in the [deep dive]({{ '/professional/llm-provider-failover/deep-dive/' | relative_url }}): a counter incremented after the write, and a test for hangs that never actually hung.
 
-In the example in this repo, a silent provider with a 200 ms first-chunk timeout fails over in about 201 ms (measured on the example in this repo).
+In the example in this repo, a silent provider with a 200 ms first-chunk timeout fails over in about 201 ms.
 
 ## Skills
 
@@ -49,4 +49,4 @@ In the example in this repo, a silent provider with a 200 ms first-chunk timeout
 ## Links
 
 - [Deep dive]({{ '/professional/llm-provider-failover/deep-dive/' | relative_url }}): design decisions, the two bugs, limits and threat model
-- Example code: a dependency-free Python package with 30 offline tests, in `professional/llm-provider-failover/example`
+- Example code: a dependency-free Python package, in `professional/llm-provider-failover/example`

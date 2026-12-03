@@ -10,7 +10,7 @@ Requires Python 3.10 or later. No runtime dependencies. Runs fully offline: the 
 
 ```bash
 uv run citeheal demo --fixtures fixtures   # two passes over a recorded scenario
-uv run pytest                              # tests (run serially)
+uv run pytest                              # tests
 ```
 
 ## Resolution tiers
@@ -48,4 +48,4 @@ It contains crashes and hangs and removes the easy routes to the environment. It
 | `replay.py`, `fakes.py` | offline stand-ins |
 | `fixtures/` | invented reference formats, recorded replies, fake network |
 
-The recorded replies were written by hand to stand for model output. They were not captured from a real model.
+The recorded replies are hand-written stand-ins for model output.

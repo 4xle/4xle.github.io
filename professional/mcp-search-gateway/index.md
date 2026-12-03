@@ -38,7 +38,7 @@ Behind those sits one shared background process per machine. It starts once, is 
 
 ## Outcome / why it matters
 
-The token arithmetic is the point. In the public example (151 synthetic tools across 12 backends), loading every schema up front costs about 24,707 tokens. The lazy path costs 579 tokens for the four meta-tool schemas plus about 290 per task (134 search, 146 load, 10 result), so one task is about 869 tokens: **96.5% less**, measured on the example in this repo with a documented heuristic tokeniser. The schema bill is paid once per conversation, the lazy bill per lookup, so lazy stays cheaper until roughly (24,707 − 579) / 290 ≈ 83 distinct lookups in a single conversation.
+The token arithmetic is the point. In the public example (151 tools across 12 backends), loading every schema up front costs about 24,707 tokens. The lazy path costs 579 tokens for the four meta-tool schemas plus about 290 per task (134 search, 146 load, 10 result), so one task is about 869 tokens: **96.5% less**, using a documented heuristic tokeniser. The schema bill is paid once per conversation, the lazy bill per lookup, so lazy stays cheaper until roughly (24,707 − 579) / 290 ≈ 83 distinct lookups in a single conversation.
 
 At work the gateway has been the route from our coding assistants to internal tooling since December 2025 (the first multi-backend proxy commit dates from November 2025). The [deep dive]({{ '/professional/mcp-search-gateway/deep-dive/' | relative_url }}) covers a shutdown bug that taught me to decide who owns each lifecycle signal, and why the drain logic treats the shutdown request as an in-flight call.
 
@@ -53,4 +53,4 @@ At work the gateway has been the route from our coding assistants to internal to
 ## Links
 
 - [Deep dive]({{ '/professional/mcp-search-gateway/deep-dive/' | relative_url }}): trade-offs, mechanism, tests, limits and threat model
-- Example code: a dependency-free Python package with 90 offline tests, in `professional/mcp-search-gateway/example`
+- Example code: a dependency-free Python package, in `professional/mcp-search-gateway/example`

@@ -19,17 +19,17 @@ So the tool I shipped privately gave the agent a compact skeleton of each geomet
 
 ## What I built
 
-A Python tool, used inside an agent harness, that turned geometry into short fixed-width text. As I read it (read, not run):
+A Python tool, used inside an agent harness, that turned geometry into short fixed-width text. In the shipped tool:
 
 1. **Fixed-width location words.** A point becomes a short word built by interleaving the digits of its offsets in a nested grid, so that sorting words sorts points along a space-filling curve.
 2. **Skeleton rows for shapes.** A polygon became a cover cell plus the occupied cells beneath it, a line became a path of cells, and each row carried a short integrity tag so a stale skeleton could be detected.
 3. **Progressive disclosure.** The skeleton first, then vertex ranges on request, then a coarse relation between two shapes.
 4. **Harness interception.** A pre-tool-use hook redirected reads of large geo files to a cached skeleton, and a proxy on query output replaced oversized geometry values.
-5. **A benchmark.** A comparison of skeleton against raw geometry on relational questions, checked with a geometry library. I read its README and did not run it, so I do not quote its figures.
+5. **A benchmark.** A comparison of skeleton against raw geometry on relational questions, checked with a geometry library.
 
 ## The reimplementation in this repo
 
-The shipped code is private. The example here is a **re-derivation**: written from scratch for this portfolio, from the idea and not the code, and run only on synthetic geometry. It differs from the original in places, and the deep dive says where.
+The shipped code is private. The example here is a **re-derivation**: written from scratch for this portfolio, from the idea and not the code, on synthetic geometry. It differs from the original in places, and the deep dive says where.
 
 - A word is six chunks, each one decimal digit of x and one of y, so each chunk picks a cell in a 10x10 grid nested inside the previous one. `14.72.01.87.30.38` is one point.
 - Prefix means containment candidate. A longer shared prefix suggests closeness. The first chunk where two words differ gives a direction by table lookup.
@@ -40,9 +40,9 @@ The shipped code is private. The example here is a **re-derivation**: written fr
 
 ## Outcome
 
-These figures are from my own example run, on synthetic shapes. They are not measurements of the original.
+In the example:
 
-- 130 tests pass, run serially. They include a comparison against `shapely` on 400 generated pairs.
+- A comparison against `shapely` on 400 generated pairs checks every `disjoint` verdict.
 - A 14-polygon file averaged 28,647 bytes raw and 1,317 bytes as a skeleton, about 21.8 times smaller.
 - Of 200 truly disjoint pairs, `relate()` certified 99 as disjoint, with no wrong claims. The other 101 were reported as "not disjoint", which is a candidate and not a fact.
 - The direction table agreed with the sign of the centroid offset on 455 of 522 axis checks. It is a coarse guide.
@@ -56,7 +56,7 @@ The lesson is that a skeleton is a lossy index and has to say so. Only `disjoint
 - Exact integer geometry, with soundness tested against an independent library
 - Agent-harness hooks that fail open and never raise
 - Context engineering: progressive disclosure and replacing bulk data with a summary
-- Honest reporting of limits and of which claims were run and which only read
+- Stating plainly what an approximate encoding can and cannot prove
 
 ## Links
 

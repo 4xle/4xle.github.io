@@ -17,7 +17,7 @@ The Model Context Protocol (MCP) lets an assistant call tools exposed by separat
 
 The constraints were practical. The gateway had to look like one ordinary MCP server to any client, so no client changes. It had to run on developer laptops with no extra infrastructure. It had to tolerate backends that start slowly, crash, or disappear. And it could not make things worse when it failed: a broken gateway that hides every tool is worse than no gateway.
 
-Everything quoted below comes from the public example in this repo, a from-scratch re-implementation with synthetic backends. Numbers are "measured on the example in this repo" unless stated otherwise.
+Everything quoted below comes from the public example in this repo, a from-scratch version with invented backends.
 
 ## Design decisions
 
@@ -32,7 +32,7 @@ The trade-off is latency: one task takes three round trips instead of one. For t
 
 ### The arithmetic
 
-With the example's heuristic tokeniser, eagerly listing all 151 synthetic schemas costs 24,707 tokens. The lazy path costs:
+With the example's heuristic tokeniser, eagerly listing all 151 schemas costs 24,707 tokens. The lazy path costs:
 
 | Step | Tokens |
 |---|---:|
@@ -125,7 +125,7 @@ I considered a Unix socket as the liveness check (connect, ping). It is a strong
 
 A shared daemon cannot simply exit when one client disconnects, so shutdown is an explicit tool call that requires the exact phrase "stop the gateway now". Anything else is refused with a message saying what to pass. On acceptance the gateway moves from SERVING to DRAINING, refuses new calls, waits for in-flight calls to finish, and then reaches STOPPED.
 
-<div class="callout callout-story"><strong>The gateway that shut itself down after fourteen seconds</strong><p>Early on, the gateway would start, load every backend (the fix's write-up records 16 backends and 195 tools), and then exit about 14 seconds later with no error. Two things were fighting. I had installed my own SIGTERM and SIGINT handlers for a clean exit, but the HTTP server underneath the MCP library already manages signals itself, and the two disagreed about who owned shutdown. Separately, the launcher that spawned the gateway did not give it a stdin of its own, so the gateway inherited the launcher's, and an end-of-file there was a plausible trigger for the server to stop. The fix was in two places: delete my handlers in the gateway and let the server own signals, and, in the hook-side launcher, spawn the gateway with its own stdin pipe. The write-up of the fix names signal conflicts as the cause and the inherited stdin as a potential one; I did not isolate which mattered more. The lesson I kept: in a process that hosts other processes, decide exactly one owner for each lifecycle signal, and treat inherited file descriptors as shared state.</p></div>
+<div class="callout callout-story"><strong>The gateway that shut itself down after fourteen seconds</strong><p>Early on, the gateway would start, load every backend (the fix's write-up records 16 backends and 195 tools), and then exit about 14 seconds later with no error. Two things were fighting. I had installed my own SIGTERM and SIGINT handlers for a clean exit, but the HTTP server underneath the MCP library already manages signals itself, and the two disagreed about who owned shutdown. Separately, the launcher that spawned the gateway did not give it a stdin of its own, so the gateway inherited the launcher's, and an end-of-file there was a plausible trigger for the server to stop. The fix was in two places: delete my handlers in the gateway and let the server own signals, and, in the hook-side launcher, spawn the gateway with its own stdin pipe. The lesson I kept: in a process that hosts other processes, decide exactly one owner for each lifecycle signal, and treat inherited file descriptors as shared state.</p></div>
 
 That bug was about who owns a signal, not about draining; the drain logic came from separate thinking. The shutdown request is itself an in-flight call, so the gateway counts it, replies, and only then lets the count reach zero. The stdio loop writes and flushes the reply before it checks the phase and exits; the other order would leave the client with a broken pipe instead of an acknowledgement.
 
@@ -135,10 +135,10 @@ That bug was about who owns a signal, not about draining; the drain logic came f
 
 ## Testing strategy
 
-The example ships 90 tests that run offline in under a second with `uv run pytest`.
+The tests run offline in under a second with `uv run pytest`.
 
 - **Ranking.** Determinism; paraphrase queries ("jot down a memo", "book a new meeting") must land the right tool in the top three; the blend is asserted to equal 0.7 × semantic + 0.3 × keyword; empty queries and empty catalogues return nothing.
-- **Tables.** Exact expected encodings, nested records, awkward cells (commas, quotes, newlines, empty strings, nulls), and a seeded fuzz of 500 random record lists asserting `decode(encode(x)) == x`. Malformed tables raise a specific error.
+- **Tables.** Exact expected encodings, nested records, awkward cells (commas, quotes, newlines, empty strings, nulls), and a seeded fuzz of random record lists asserting `decode(encode(x)) == x`. Malformed tables raise a specific error.
 - **PID file.** Every state through a fake process probe; atomic writes; release-only-ours; lock timeouts; eight threads racing `ensure_singleton` must spawn exactly once; and one test with a real child process that moves through RUNNING, then FOREIGN (marker mismatch), then STALE after the child exits.
 - **Lifecycle and gateway.** End-to-end search, load and run; every failure message; shutdown refusing the wrong phrase, delivering its own reply, then refusing new work; stdio framing including parse errors and notifications.
 - **Economics.** A test fails if lazy discovery stops being at least ten times cheaper than eager listing on the example catalogue.

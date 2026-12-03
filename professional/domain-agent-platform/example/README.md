@@ -1,6 +1,6 @@
 # domain-agent-platform (example)
 
-A small, runnable, from-scratch sketch of the harness around a domain-expert chat agent. The model and the judge are deterministic stubs and the domain is a toy (beekeeping), so every number printed here is an **example run, stub judge, not a benchmark**.
+A small, runnable, from-scratch sketch of the harness around a domain-expert chat agent. The model and the judge are deterministic stubs and the domain is a toy (beekeeping).
 
 No dependencies beyond the standard library. Python 3.10 or later.
 

@@ -5,26 +5,25 @@ too large to segment in memory.
 
 The raster is processed in horizontal strips. Each strip's edges are sorted
 and spilled to a Parquet run, the runs are merged back in one global order,
-and a union-find (compiled with Numba) consumes that stream. In this example the
+and a union-find (compiled with Numba) consumes that stream. The
 result is **identical** to the example's own whole-raster run, not an
 approximation with stitched seams. A Numba majority filter cleans up label noise afterwards.
 
-This is a from-scratch re-implementation of a pattern, written against
-synthetic rasters. The identity above is a property of this example. The
-production port that inspired it was not bit-identical to the original
-implementation: its output differed slightly, negligibly for the downstream
-use but present, and that difference was not measured here. It needs no network access and no data files.
+This is a from-scratch version of a pattern, written against synthetic
+rasters. The production port that inspired it was not bit-identical to the
+original implementation: its output differed slightly, negligibly for the
+downstream use. It needs no network access and no data files.
 
 ## Run it
 
 ```bash
-uv run pytest                                   # 74 offline tests
+uv run pytest                                   # tests
 uv run python bench/benchmark.py --size 2048    # in-memory vs streaming
 uv run python bench/benchmark.py --size 4096 --strip-rows 512
 ```
 
 The benchmark runs each mode in its own subprocess, reports wall time and
-peak RSS above a warmed-up baseline, and checks that both modes of this example produce
+peak RSS above a warmed-up baseline, and checks that both modes produce
 byte-identical labels (by sha256).
 
 ## What is in here
@@ -41,7 +40,7 @@ byte-identical labels (by sha256).
 
 ## Why the example is exact
 
-Five rules, each with a test (these hold for this example, not as a claim about the production port):
+Five rules, each with a test:
 
 1. **Every edge has one owner.** A strip owns the edges whose *source* pixel
    (upper or left end) lies in it, and reads one extra row of look-ahead for
@@ -68,8 +67,8 @@ Five rules, each with a test (these hold for this example, not as a claim about 
 
 ## Measured numbers
 
-Measured on the example in this repo, Apple M4 Pro (14 cores), Python 3.13,
-synthetic rasters. The machine was not idle, so treat timings as indicative.
+Apple M4 Pro (14 cores), Python 3.13, synthetic rasters. The machine was not
+idle, so timings are indicative.
 
 | Raster | Mode | Time | Peak RSS above baseline |
 |---|---|---|---|

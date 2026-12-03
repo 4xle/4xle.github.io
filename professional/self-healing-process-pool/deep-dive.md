@@ -7,7 +7,7 @@ media: self-healing-process-pool
 
 {% include video.html name="internals" caption="Six inputs through the supervisor: a memory kill, exit-code classification, free requeues, a rebuild, and the health state machine through quarantine and back." alt="Animated walkthrough of the supervisor's queue, worker pool, failure classification panel, health state machine and event log" %}
 
-This page covers how the supervisor works, the decisions behind it, the two incidents that shaped it, and what it deliberately does not do. The code excerpts come from the public example, a from-scratch re-implementation that uses only the standard library and fake inputs. Where a feature exists only in that example and not in the production supervisor, the text says "in this reimplementation". It has 33 offline tests that start and kill real processes.
+This page covers how the supervisor works, the decisions behind it, the two incidents that shaped it, and what it deliberately does not do. The code excerpts come from the example, a from-scratch version that uses only the standard library and fake inputs. Where a feature exists only in the example and not in the production supervisor, the text says so.
 
 ## Context and constraints
 
@@ -25,7 +25,7 @@ The constraints were practical. The work is CPU-bound, so threads were out. Inpu
 
 `ProcessPoolExecutor(max_tasks_per_child=1)` retires each worker after a single task, and the `spawn` start method means a new worker starts from a fresh interpreter rather than a fork of the parent. Together they make global library state die with the task that set it. An initialiser also removes named environment variables in each worker, because some libraries read credentials from the environment.
 
-The cost is a process start per task. I measured it on the example rather than guessing. In `bench.py` (an Apple M4 Pro laptop, `spawn`, median of three runs, repeated four times), 40 trivial tasks on 4 workers took 0.42 to 0.61 s with fresh processes and about 0.01 s with reused workers, which works out at roughly 40 to 60 ms extra per task per worker slot. That is an example benchmark on one machine class, and it varied between runs. The production notes put the start-up cost at around 100 to 200 ms against jobs of 15 to 60 seconds. Either way, for parcels that take seconds to process, it is noise.
+The cost is a process start per task. In the example's `bench.py` (an Apple M4 Pro laptop, `spawn`, median of three runs, repeated four times), 40 trivial tasks on 4 workers took 0.42 to 0.61 s with fresh processes and about 0.01 s with reused workers, which works out at roughly 40 to 60 ms extra per task per worker slot, and it varied between runs. The production notes put the start-up cost at around 100 to 200 ms against jobs of 15 to 60 seconds. Either way, for parcels that take seconds to process, it is noise.
 
 *Rejected:* resetting library config by hand at the start of every task. That works until someone adds a setting and forgets the reset, and it cannot undo state the library keeps internally. A fresh process makes the guarantee structural instead of a convention.
 
@@ -50,7 +50,7 @@ match any(_broke_pool(future) for future in done):
 
 *Rejected:* a hand-written pool built on `multiprocessing.Process` with per-worker restarts. It would recover more precisely, but it means owning task queues, result pipes and shutdown semantics, which the standard library already gets right. The supervisor module is under 250 lines because it only adds what the executor lacks.
 
-### Classify from exit codes (in this reimplementation)
+### Classify from exit codes (example only)
 
 A broken pool tells you nothing about *why*. The useful signal is the dead worker's exit code, which `multiprocessing` reports as a negative signal number when a signal killed the process.
 
@@ -65,7 +65,7 @@ match -signal.SIGKILL in culprits:
 
 Workers that exit with `-SIGTERM` are the executor tearing down the survivors after the break, so they are bystanders, not causes. SIGKILL is what the Linux OOM killer sends, so it is treated as memory exhaustion. Anything else counts as a crash. That covers a segfault (which `multiprocessing` reports as `-11`, a signal) and a non-zero `os._exit` such as the `139` the tests use, which is a plain positive exit code, not a signal. A Python `MemoryError` raised inside the task is classified as out-of-memory too, from the exception rather than the exit code.
 
-### Charge only what you can blame (in this reimplementation)
+### Charge only what you can blame (example only)
 
 Retrying needs a budget, and a budget needs attribution. If three tasks were running when the pool broke, charging all three an attempt would punish two innocent inputs. Charging none would let a poisonous input crash the pool forever. The rule:
 
@@ -77,7 +77,7 @@ attributable = (
 
 If only one task was running, it is to blame. If the pool was already degraded, it was running one task at a time, so the same applies. Otherwise every victim goes back to the front of the queue at no cost. A crash-prone input therefore always gets isolated before it is charged, and it stops after `max_attempts`.
 
-### A health state machine instead of a retry counter (in this reimplementation)
+### A health state machine instead of a retry counter (example only)
 
 | State | Concurrency | Leaves when |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ The degraded state is what turns the memory incident from an outage into a slow 
 
 <div class="callout callout-story"><strong>One parcel took the pool down</strong><p>A single very large property exhausted memory in a worker subprocess. That put the pool into a broken-executor state, and every subsequent job failed immediately; the worker was effectively dead until someone restarted it by hand. The production fix delegated to a supervisor that recreates the pool under a lock, kills the old one and sweeps orphaned processes, reports the failure, and lets later jobs succeed (the current job is still lost and retried). It also added an acreage cap that rejects oversized inputs up front, and a memory pre-flight check. That check is configurable and defaults to off, so it protects nothing until a threshold is set. The example's scenario is a different one: a large input that fits alone but not beside two neighbours. It classifies the SIGKILL as out-of-memory, requeues all three victims free, and drops to one task at a time, and the large input succeeds on its second run. Memory is simulated with a shared ledger directory so the test is deterministic and never stresses the real machine.</p></div>
 
-<div class="callout callout-story"><strong>The exit code that was not there yet</strong><p>In this reimplementation, an early version of the classifier was flaky: now and then it classified a memory kill as a crash. The cause was ordering inside the standard library. The executor fails the pending futures <em>before</em> its management thread reaps the dead worker, so for a moment the worker's <code>exitcode</code> still reads <code>None</code>, and a <code>None</code> looks like a bystander. The fix polls until every worker has an exit code or two seconds pass. With that change the classification is deterministic.</p></div>
+<div class="callout callout-story"><strong>The exit code that was not there yet</strong><p>In the example, an early version of the classifier was flaky: now and then it classified a memory kill as a crash. The cause was ordering inside the standard library. The executor fails the pending futures <em>before</em> its management thread reaps the dead worker, so for a moment the worker's <code>exitcode</code> still reads <code>None</code>, and a <code>None</code> looks like a bystander. The fix polls until every worker has an exit code or two seconds pass. With that change the classification is deterministic.</p></div>
 
 ## The mechanism, end to end
 
@@ -121,7 +121,7 @@ The health state machine is tested separately with a `FakeClock`, so windows and
 
 The two incident tests are written as a control and a fix. The control proves the fake library really does leak with reused workers, so the passing fix is meaningful rather than vacuous.
 
-The suite runs in about 10 seconds. `bench.py` measures the two costs quoted on these pages: process start overhead, and the recovery cost of a crash. Across four runs on an Apple M4 Pro laptop, eight 200 ms tasks took 0.50 to 0.52 s clean and 1.28 to 1.32 s with one native crash included. These are example benchmarks, not production figures.
+`bench.py` measures the two costs quoted on these pages: process start overhead, and the recovery cost of a crash. Across four runs on an Apple M4 Pro laptop, eight 200 ms tasks took 0.50 to 0.52 s clean and 1.28 to 1.32 s with one native crash included.
 
 ## Limitations and caveats
 

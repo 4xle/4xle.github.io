@@ -18,7 +18,7 @@ The aggregation then runs on two axes:
 
 Plain month-on-month change is useless here, because every parcel drops each winter. The baseline has to be the same calendar month in earlier years.
 
-<div class="callout callout-note"><strong>Production versus the example</strong><p>This page covers two things and keeps them apart. <em>Production</em> is what I built and ran, implementing a model a subject-matter expert had designed (I worked with them to get it deployed): the index generator, a service that computed one valid-pixel-weighted z-score per owner cluster per month from precomputed average and spread rasters, a 12-month view, a monthly scheduled job with retries, and a one-off backfill script. <em>The example</em> is a public reimplementation on synthetic data in <code>professional/spatio-temporal-multiscale-aggregation-model/example</code>. It adds a manifest, fingerprints, checkpoints, a ledger scheduler and typed statuses. Production did not have those. Where a section describes the example, it says so.</p></div>
+<div class="callout callout-note"><strong>Production versus the example</strong><p>This page covers two things. <em>Production</em> is what I built and ran, implementing a model a subject-matter expert had designed (I worked with them to get it deployed): the index generator, a service that computed one valid-pixel-weighted z-score per owner cluster per month from precomputed average and spread rasters, a 12-month view, a monthly scheduled job with retries, and a one-off backfill script. <em>The example</em> is a from-scratch version on synthetic data in <code>professional/spatio-temporal-multiscale-aggregation-model/example</code>. It adds a manifest, fingerprints, checkpoints, a ledger scheduler and typed statuses. Production did not have those.</p></div>
 
 ## What ran in production
 
@@ -161,7 +161,7 @@ Then it processes the ready months in order and moves the ledger forward only af
 
 ## Testing strategy
 
-The example has 45 offline tests, which run in a few seconds (measured on the example in this repo). They sit in three layers:
+The example's tests sit in three layers:
 
 - **Unit tests for every rule that has bitten:**
   - zeros inside a lake count towards the mean;

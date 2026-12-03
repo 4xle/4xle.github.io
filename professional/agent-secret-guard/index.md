@@ -26,11 +26,11 @@ A layered defence wired into the agent runtime's hook points, in the shipped int
 3. **Scrubbers (at rest).** Two hooks rewrite the saved session log. A session-end hook scrubs the whole file. A stop hook, which fires after every assistant turn, scrubs incrementally: it processes only the lines added since a saved watermark. Each match is replaced by the first fifth of the value (at most four characters) followed by `[SCRUBBED:<name>]`.
 4. **Rotation tooling.** Alongside the hooks, the same pull request also included secret-rotation tooling.
 
-The pages also say plainly what this is not. It is heuristic defence in depth, not a security boundary.
+It is heuristic defence in depth, not a security boundary.
 
 ## The reimplementation in this repo
 
-The shipped code lives in a private repository, so the example here is a from-scratch reimplementation I wrote for this portfolio. It keeps the three-layer shape but makes different design choices, and the deep dive labels each difference. In this reimplementation:
+The shipped code lives in a private repository, so the example here is a from-scratch reimplementation I wrote for this portfolio. It keeps the three-layer shape but makes different design choices. In the example:
 
 - Each layer is a small CLI subcommand. The runtime pipes one JSON event to stdin and reads the exit code. Exit code 2 blocks a call and shows the reason to the model.
 - The guard splits commands on shell operators and matches words with `shlex`, and also covers the file-read tool.
@@ -41,7 +41,7 @@ The shipped code lives in a private repository, so the example here is a from-sc
 
 ## Outcome
 
-The shipped hooks ran in my day-to-day agent setup, with the intent of closing off the accidental-leak path for everyday cases. I have no measurement of how many leaks they prevented. The reimplementation has no dependencies and passes 78 tests. A further 17 are recorded as expected failures (`xfail`), and each one documents a known limit: a bypass the heuristics do not catch. These figures were measured on the example in this repo. One hook call takes about 60 ms when run from a virtualenv.
+The shipped hooks ran in my day-to-day agent setup, with the intent of closing off the accidental-leak path for everyday cases. The example has no dependencies. Its test suite records 17 known bypasses as expected failures (`xfail`), each documenting a limit the heuristics do not catch. One hook call takes about 60 ms when run from a virtualenv.
 
 The main lesson from the original was operational. A hook that silently fails is worse than no hook, because it gives false confidence. A hook file committed without its execute bit never ran. The reimplementation applies that lesson by testing the real entry point as a subprocess.
 

@@ -22,7 +22,7 @@ The aim of the original tool was to reduce that manual review burden, and the to
 A Python command-line checker that parses source with the standard library's `ast` module and runs a set of rules over the tree. In the shipped tool:
 
 1. **Rules from a written standard.** Ten rules were implemented: function length, a minimum number of assertions, global state, dynamic code execution, explicit text encodings, `os.path` imports, relative imports, `__all__` re-exports, try/except used as control flow, and `Protocol` classes.
-2. **A planned second family.** A further set of rules inspired by safety-critical coding guidelines was designed but not implemented. I say so here because a design document is not a shipped check.
+2. **A planned second family.** A further set of rules inspired by safety-critical coding guidelines was designed but not implemented.
 3. **Configuration and output.** A YAML config, a rule filter on the command line, and a clear pass or fail result.
 4. **Integration.** A pre-commit hook was written, then switched off in favour of an agent post-edit hook that runs the checker on each file the agent changes, for faster feedback.
 5. **A fix for a real gap.** Test files named explicitly on the command line were not being excluded, which is exactly how an editor hook calls the tool. That was fixed in January 2026.
@@ -40,21 +40,21 @@ The shipped code lives in a private repository, so the example here is a from-sc
 
 ## Outcome
 
-The shipped checker covered the reviewable subset of the standard and was wired into the agent's edit loop. I have no measurement of how much review time or token use it saved, so I am not claiming one.
+The shipped checker covered the reviewable subset of the standard and was wired into the agent's edit loop.
 
-The reimplementation has no dependencies and passes 263 tests on Python 3.10 and 3.13. Run over its own source with every rule enabled, it flagged 35 of the package's 75 functions, all from the `assertions` rule. I ignored that rule in the project's config rather than pad functions with meaningless asserts. With that one rule off, the package is clean. These figures were measured on the example in this repo.
+The reimplementation has no dependencies. Run over its own source with every rule enabled, it flagged 35 of the package's 75 functions, all from the `assertions` rule. I ignored that rule in the project's config rather than pad functions with meaningless asserts. With that one rule off, the package is clean.
 
 The main lesson is about what a mechanical check is for. It is a proxy for a standard, and a proxy can be wrong in both directions. The deep dive lists the false positives and false negatives I found, and the rules that cannot be checked at all.
 
 ## Skills demonstrated
 
 - Static analysis with `ast.NodeVisitor` and structural pattern matching
-- Turning a style guide into rules with an honest account of what each one cannot see
+- Turning a style guide into rules with a clear account of what each one cannot see
 - Designing a strict, typo-resistant configuration and a stable exit-code contract
 - Pre-commit, CI and agent-hook integration
 - Fixture-driven tests, including tests that record known limits
 
 ## Links
 
-- [Deep dive: rules, machinery and honest limits](deep-dive/)
+- [Deep dive: rules, machinery and limits](deep-dive/)
 - [Example code on GitHub](https://github.com/4xle/4xle.github.io/tree/main/professional/python-standards-checker/example)

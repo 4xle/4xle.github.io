@@ -15,9 +15,7 @@ Coding agents such as Claude Code let you attach external programs to fixed poin
 - **exit 2**: a blocking error. For a pre-tool hook the call is refused, and stderr is shown to the model so it can choose another approach.
 - **any other code**: a non-blocking error. It is logged, and the session continues.
 
-The runtime also offers a structured JSON decision on stdout. The original guard used that: it printed `{"decision":"block","reason":...}` to block, and nothing to allow (see the second story below). The reimplementation in this repo uses the exit-code contract instead, because it is simpler to test from a subprocess.
-
-Throughout, **"the original"** means the hooks I shipped in the private repository, and **"this reimplementation"** means the example code in this repo, which I wrote from scratch for the portfolio.
+The runtime also offers a structured JSON decision on stdout. The guard I shipped in the private repository (the original) used that: it printed `{"decision":"block","reason":...}` to block, and nothing to allow (see the second story below). The example in this repo, written from scratch, uses the exit-code contract instead, because it is simpler to test from a subprocess.
 
 The constraints shaped everything else:
 
@@ -69,7 +67,7 @@ class Finding:
     end: int
 ```
 
-**Redaction style differs from the original.** The original keeps the first fifth of the value (at most four characters) and appends `[SCRUBBED:<name>]`, which helps a human see which credential it was. Its match record also carried the matched value. In this reimplementation I chose the bare rule name, `[REDACTED:<rule>]`, and a result type with no value field. That trades debuggability for leaking no entropy at all, and gives the model nothing to reconstruct. It is a design choice, not something I measured.
+**Redaction style differs from the original.** The original keeps the first fifth of the value (at most four characters) and appends `[SCRUBBED:<name>]`, which helps a human see which credential it was. Its match record also carried the matched value. In this reimplementation I chose the bare rule name, `[REDACTED:<rule>]`, and a result type with no value field. That trades debuggability for leaking no entropy at all, and gives the model nothing to reconstruct.
 
 ### The guard matches words, not strings (this reimplementation)
 
@@ -95,13 +93,13 @@ Lines that are not JSON fall back to plain-text redaction. The new file is writt
 
 Here, a malformed event or a bug in the hook exits with 1, never 2. **Rejected: fail closed.** A security reviewer's instinct is to block when unsure. But a guard that blocks every call the first time it meets an unexpected event tends to get disabled, and then it protects nothing. The trade-off is that failures are quiet, which leads straight to the first story.
 
-<div class="callout callout-story"><strong>The hook that was never running</strong><p>After the first rollout, one of the hooks never ran. Its file had been committed without the execute bit, so the runtime got "permission denied", logged a non-blocking error and carried on. The unit tests could not notice, because they imported the hook modules directly. The fix (PR #1550) was a <code>chmod</code> plus a wiki page recording what happened. It did not add tests. The lesson I took from it is that a fail-open hook needs a test that runs the real entry point as a subprocess, with a real JSON event on stdin. The reimplementation in this repo has those tests; the original did not gain them.</p></div>
+<div class="callout callout-story"><strong>The hook that was never running</strong><p>After the first rollout, one of the hooks never ran. Its file had been committed without the execute bit, so the runtime got "permission denied", logged a non-blocking error and carried on. The unit tests could not notice, because they imported the hook modules directly. The fix (PR #1550) was a <code>chmod</code> plus a wiki page recording what happened. The lesson I took from it is that a fail-open hook needs a test that runs the real entry point as a subprocess, with a real JSON event on stdin. The reimplementation in this repo has those tests.</p></div>
 
 <div class="callout callout-story"><strong>"Allow" is not a word you say</strong><p>The original guard's docstring warns against printing an explicit allow decision on stdout: the runtime's validation has no such value, so it raises a JSON validation error. A permitted call must print nothing. The reimplementation's tests assert that allowed calls print nothing and exit 0.</p></div>
 
 ## Testing strategy
 
-The example has no runtime dependencies and its tests run offline (`uv run pytest`). On Python 3.11 and 3.13: **78 passed, 17 expected failures** (measured on the example in this repo). The suite covers:
+The example has no runtime dependencies and its tests run offline (`uv run pytest`). The suite covers:
 
 - **The rule pack.** Every format rule detects and fully redacts a fixture. Overlap precedence is tested, contextual rules redact only the secret part, UUIDs and SHAs are left alone, and ordinary output passes through unchanged.
 - **The guard.** Block and allow lists, including the cases that matter for friction: `set -a && source .env && ./run`, `env FOO=1 cmd`, `curl -H "Authorization: Bearer $API_TOKEN"`, `.env.example`, and unbalanced quotes.
@@ -110,18 +108,18 @@ The example has no runtime dependencies and its tests run offline (`uv run pytes
 
 Test fixtures never contain a real-looking token as a literal. Each fake is assembled from fragments at run time, so the repository does not trip other people's secret scanners, or this one.
 
-The most useful part is the **bypass catalogue**. Each known bypass is a test that asserts what a real boundary would do, marked `xfail(strict=True)`. Today they all fail, which is honest: the 17 expected failures are not bugs waiting to be fixed, they document the known limits listed below. If a change starts catching one, the test unexpectedly passes, strict mode turns that into a failure, and the author has to move the case out of the catalogue on purpose. The catalogue cannot quietly go stale.
+The most useful part is the **bypass catalogue**. Each known bypass is a test that asserts what a real boundary would do, marked `xfail(strict=True)`. Today they all fail: the 17 expected failures are not bugs waiting to be fixed, they document the known limits listed below. If a change starts catching one, the test unexpectedly passes, strict mode turns that into a failure, and the author has to move the case out of the catalogue on purpose. The catalogue cannot quietly go stale.
 
-<div class="callout callout-story"><strong>The catalogue caught me first (while building this reimplementation)</strong><p>This happened while writing the example for this portfolio, not in the shipped project. I first listed <code>declare -p API_TOKEN</code> as a bypass. The suite went red with an unexpected pass, because the dump-environment rule already caught it. The case moved to the block list. A catalogue that corrects its author is doing its job.</p></div>
+<div class="callout callout-story"><strong>The catalogue caught me first</strong><p>This happened while writing the example, not in the shipped project. I first listed <code>declare -p API_TOKEN</code> as a bypass. The suite went red with an unexpected pass, because the dump-environment rule already caught it. The case moved to the block list. A catalogue that corrects its author is doing its job.</p></div>
 
-<div class="callout callout-story"><strong>The detector flags its own source (found while writing this reimplementation)</strong><p>While writing the example, I noticed that reading the rule file into an agent session triggers the detector, because a pattern describing "password in a URL" contains text shaped like one. It is harmless, but it is a reminder that format rules match shapes, not intent. A warning that fires on obvious non-secrets trains people to ignore it, so the allowlist and the minimum lengths matter as much as the rules do.</p></div>
+<div class="callout callout-story"><strong>The detector flags its own source</strong><p>While writing the example, I noticed that reading the rule file into an agent session triggers the detector, because a pattern describing "password in a URL" contains text shaped like one. It is harmless, but it is a reminder that format rules match shapes, not intent. A warning that fires on obvious non-secrets trains people to ignore it, so the allowlist and the minimum lengths matter as much as the rules do.</p></div>
 
 ## Performance
 
-Measured on the example in this repo, on a laptop:
+On a laptop:
 
 - One guard call takes about **58 ms** when the hook runs from a virtualenv, and about **119 ms** through `uv run`. Almost all of that is interpreter start-up.
-- The scrub processed a synthetic 5.6 MB, 10,000-line transcript with 30 known values in **1.03 s**.
+- The scrub processed a 5.6 MB, 10,000-line transcript with 30 known values in **1.03 s**.
 
 The guard is not something a user notices. The scrub runs once, at the end of a session.
 

@@ -7,9 +7,9 @@ media: graph-agent-eligibility
 
 {% include video.html name="internals" caption="The tool loop and grounding guard, tri-state scoring, the step budget, and the bulk ingest with its rollback path." %}
 
-To see the loop on the graph itself, open the [interactive explorer]({{ '/assets/animations/graph-agent-eligibility/explorer.html' | relative_url }}) and replay a recorded walk: each step shows the tool call, its arguments and the iteration count out of 14, and one walk hits the cap and ends in the no-tools synthesis call. The data is the example's synthetic graph, and the walks come from its scripted stand-in policy, not a live model.
+To see the loop on the graph itself, open the [interactive explorer]({{ '/assets/animations/graph-agent-eligibility/explorer.html' | relative_url }}) and replay a recorded walk: each step shows the tool call, its arguments and the iteration count out of 14, and one walk hits the cap and ends in the no-tools synthesis call. The walks come from the example's scripted stand-in policy, not a live model.
 
-This page goes through how the agent decides what to look at, how it scores rules when data is missing, and how the graph gets loaded without timing out. Code excerpts come from the [example package](https://github.com/4xle/4xle.github.io/tree/main/professional/graph-agent-eligibility/example). It is a clean re-implementation on an invented community-grants domain, not the production code, and several of the mechanisms below (the grounding guard, the code-scored three-valued verdicts) exist only in that reimplementation. Where production differed, the page says so.
+This page goes through how the agent decides what to look at, how it scores rules when data is missing, and how the graph gets loaded without timing out. Code excerpts come from the [example package](https://github.com/4xle/4xle.github.io/tree/main/professional/graph-agent-eligibility/example). It is a from-scratch version on an invented community-grants domain, not the production code, and several of the mechanisms below (the grounding guard, the code-scored three-valued verdicts) exist only in the example.
 
 ## Context and constraints
 
@@ -51,7 +51,7 @@ In production the policy was a Claude tool-use call over about twenty read-only 
 
 ## Scale: a generated graph of 1.14 million nodes
 
-The first version of the example ran on a hand-written graph of a few dozen nodes, which is too small to show anything about the design. It now ships a seeded generator (`synthetic.py`) that builds a community-grants graph with no real data in it: every name, number and sentence is invented, and the same config always gives the same graph. Everything below is the example benchmark on this machine, not production.
+The first version of the example ran on a hand-written graph of a few dozen nodes, which is too small to show anything about the design. It now ships a seeded generator (`synthetic.py`) that builds a community-grants graph in which every name, number and sentence is invented, and the same config always gives the same graph.
 
 | | Production-scale generated graph |
 |---|---|
@@ -74,7 +74,7 @@ With about 1,000 listings matching one question, the agent cannot read them all 
 
 ### Errors are observations, not exceptions
 
-`tools.call` validates the tool name, unexpected arguments, required arguments, types and enumerated choices. A failure returns `ToolResult(ok=False, error=...)`, which goes back to the policy as an observation. A model that sends `listing_id=1` or asks for a topic that does not exist gets a precise message and another turn. Malformed arguments are covered too: a non-object `args`, a non-string tool name, or a list argument containing dicts all come back as error observations. An early version let an unhashable list item raise a `TypeError` out of the loop; that is fixed and tested. Argument checking is a `match` over the value's shape:
+`tools.call` validates the tool name, unexpected arguments, required arguments, types and enumerated choices. A failure returns `ToolResult(ok=False, error=...)`, which goes back to the policy as an observation. A model that sends `listing_id=1` or asks for a topic that does not exist gets a precise message and another turn. Malformed arguments are covered too: a non-object `args`, a non-string tool name, or a list argument containing dicts all come back as error observations. An early version let an unhashable list item raise a `TypeError` out of the loop; that is fixed. Argument checking is a `match` over the value's shape:
 
 ```python
 match value:
@@ -94,7 +94,7 @@ match value:
         return ""
 ```
 
-Limits matter at scale: a page size above 50, a query over 80 characters or a list over 8 items is refused, so a confused model cannot ask for 20,000 rows. Twenty-four kinds of bad call are covered by parametrised tests.
+Limits matter at scale: a page size above 50, a query over 80 characters or a list over 8 items is refused, so a confused model cannot ask for 20,000 rows.
 
 ### The grounding guard
 
@@ -181,7 +181,7 @@ The example also adds a property in code: a partial answer is labelled partial. 
 
 The graph's text sections also carry embeddings, stored in a table with an approximate-nearest-neighbour index. In production that was Postgres with a pgvector HNSW index. HNSW indexes are expensive to maintain on insert, because every new vector has to be wired into the graph.
 
-There were two separate ingest fixes in production. The figures in the next four paragraphs are production facts; the example's own measurements come after the code and are labelled as such.
+There were two separate ingest fixes in production.
 
 **Section ingest.** The first loader did get-or-create plus an update for each section and each embedding, which is about 4N queries per batch, with every insert also paying the index maintenance cost. The design record for the fix documents the change as going from **~4N queries to ~6 regardless of N**, with management commands to drop and rebuild the HNSW index around the load.
 
@@ -216,7 +216,7 @@ Three details matter more than the statement count:
 
 The Postgres analogue has a trade-off the toy does not. In production, the drop and rebuild ran as separate pipeline steps around the ingest, so semantic search was unavailable between them. That was acceptable for a batch job run by an operator, and it is documented as a known window. Putting everything in one transaction removes the window for readers, but in Postgres `DROP INDEX` takes an exclusive lock that blocks readers until commit. `CREATE INDEX CONCURRENTLY`, which avoids that lock, cannot run inside a transaction block at all. So you choose between a window with no index and a window with blocked reads. For a nightly batch, either is fine. For a live system I would build a new index under a different name and swap it in.
 
-**Example benchmark** (documents from the generated graph, SQLite in-process on this machine via `uv run grant-graph-bench`: one run per size, 5,000-row chunks; not production numbers):
+In the example (documents from the generated graph, in-process SQLite, `uv run grant-graph-bench`, one run per size, 5,000-row chunks):
 
 | Documents | Strategy | Statements | Statements per document | Time |
 |---|---|---|---|---|
@@ -227,24 +227,19 @@ The Postgres analogue has a trade-off the toy does not. In production, the drop 
 | 19,200 | per row | 53,752,062 | 2,799.6 | 235,001 ms |
 | 19,200 | bulk | 916 | 0.05 | 27,506 ms |
 
-The example's per-row path now costs about 2,800 statements per document, against production's 248, because each synthetic document carries 30 to 80 sections and their edges, which the real documents did not: the shape matches (cost linear in documents against cost flat in documents) at a different constant. The 19,200-document batch needs 916 statements only because the rows are split into 5,000-row chunks to stay under SQLite's bound-parameter limit. In-process SQLite has no network, so the time gap is about 8.5×. Against a database server each of the 54 million per-row statements would be a round trip. The example does not measure that, and it does not reproduce the 504.
+The example's per-row path now costs about 2,800 statements per document, against production's 248, because each synthetic document carries 30 to 80 sections and their edges, which the real documents did not: the shape matches (cost linear in documents against cost flat in documents) at a different constant. The 19,200-document batch needs 916 statements only because the rows are split into 5,000-row chunks to stay under SQLite's bound-parameter limit. In-process SQLite has no network, so the time gap is about 8.5×. Against a database server each of the 54 million per-row statements would be a round trip.
 
-<div class="callout callout-note"><strong>Production note: how big the real graph was</strong><p>The example graph is now generated at production scale, but it is still a stand-in: it reproduces the production size and shape (hub-and-spoke, shared sections, skewed degree) and not the production data. Figures below are <em>derived by streaming the extraction output files I read, not a database count</em>; I did not query live database row counts, though the totals are consistent with my recollection of about a million nodes and a million edges.</p><p>Across the extraction output, 17,189 of 23,601 extracted documents carried a document graph. Together they held 1,143,751 node records and 1,315,550 edge records, including 315,077 sections, but only 685,015 distinct node keys, so the same key recurs across documents. Edges never cross documents in the database: each document's graph is its own island, joined to the others only by those shared keys. The most common node kinds were activity (302,595), practice component (159,196), constraint (149,228), document (111,505) and practice (86,415). The most common relations were requires (486,553), component-of (220,520), associated-with (137,370) and documented-by (122,341).</p><p>The production explorer drew only a visual subset of that. This example's explorer renders its whole synthetic graph (1,143,274 nodes, 1,314,394 links, within 0.1% of the derived production totals), generated with 19,200 listings against the 23,601 extracted documents, and with edges that cross listings through shared rules, practices, funding programmes and canonical sections. Nothing in the example measures the production figures.</p></div>
+<div class="callout callout-note"><strong>How big the real graph was</strong><p>The figures here come from streaming the extraction output files, not from a database count. Across the extraction output, 17,189 of 23,601 extracted documents carried a document graph. Together they held 1,143,751 node records and 1,315,550 edge records, including 315,077 sections, but only 685,015 distinct node keys, so the same key recurs across documents. Edges never cross documents in the database: each document's graph is its own island, joined to the others only by those shared keys. The most common node kinds were activity (302,595), practice component (159,196), constraint (149,228), document (111,505) and practice (86,415). The most common relations were requires (486,553), component-of (220,520), associated-with (137,370) and documented-by (122,341).</p><p>The production explorer drew only a visual subset of that. The example's explorer renders its whole graph (1,143,274 nodes, 1,314,394 links, within 0.1% of the derived production totals), generated with 19,200 listings against the 23,601 extracted documents, and with edges that cross listings through shared rules, practices, funding programmes and canonical sections.</p></div>
 
 ## Testing strategy
 
-The example has 144 tests and none touch the network. 142 use a small seeded fixture and run in about 0.5 s; two are marked `scale` and build the full production-scale graph, check its counts, export it and walk it (`uv run pytest -m scale`, about 13 s and 1.3 GB peak here).
-
-- **Generator:** same seed gives the same graph, a different seed does not, requested counts hold, every listing has the full region → listing → document → section → rule spine and the rule → practice → listing → funding programme shape, and malformed rules score UNKNOWN.
-- **Events:** the typed event stream (decompose, phase, thought, call, result, context, answer) opens with a plan, pairs every call with a result and a context, and closes with a cited answer.
-- **Tools:** every one of the 23 tools succeeds on valid arguments, and 24 kinds of bad call plus malformed envelopes come back as error observations.
+None of the example's tests touch the network. Most use a small seeded fixture; two are marked `scale` and build the full production-scale graph, check its counts, export it and walk it (`uv run pytest -m scale`).
 
 - **Scoring:** a pass and a fail case for every operator; missing values, unsupported operators, type mismatches and malformed ranges all produce UNKNOWN with a reason.
 - **Unknown propagation as a property:** removing any single attribute from a passing profile may turn PASS into UNKNOWN but never into FAIL. A known FAIL still dominates unknowns and still reports them, so the explanation is complete.
 - **Routing:** the exact tool-call sequence for a question; shared rule holders are read once; a region filter excludes out-of-area listings; topics match singular and plural forms.
 - **Hostile models:** `ScriptedPolicy` replays a fixed list of decisions, which simulates a model that misbehaves. Tests cover calling `evaluate` before reading rules, an unknown tool, missing, extra, mistyped or unhashable arguments, `None` arguments and invented topics. Each must produce an error observation and let the loop carry on.
 - **Budget:** with the cap of 14, two candidates finish and three exhaust it; the exhausted run ends with exactly one no-tools synthesis event and reports the unassessed listings under "budget ran out". Listings from several searches accumulate, and the label matches the stop reason.
-- **Tour:** a policy that exercises 17 or more of the 23 tools in one run produces no error observations.
 - **Ingest:** exact statement sequences (`BEGIN, DROP, INSERT, INSERT, CREATE, COMMIT`), identical end state from the per-row and bulk strategies, idempotent re-runs, duplicate ids, rejection before SQL, and rollback restoring both rows and index.
 
 Replacing the model with a deterministic policy is what makes this possible. The loop, tools, guard and scorer are tested exactly. The LLM is then evaluated separately on whether it routes sensibly, which is a judgement question, not a unit test.

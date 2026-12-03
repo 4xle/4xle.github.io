@@ -5,10 +5,6 @@ extraction pipeline. Everything here is synthetic: the corpus is generated, the
 extractor is a deterministic stub behind an interface, the clustering is numpy, and the
 target is SQLite. No real documents, prompts, vocabularies or services are involved.
 
-Numbers quoted below are from one run of this example on a synthetic corpus
-("example run, synthetic"). They illustrate behaviour; they are not production
-statistics.
-
 ## Run it
 
 ```bash
@@ -16,7 +12,7 @@ uv run docgraph generate /tmp/dg/corpus           # 200 synthetic documents
 uv run docgraph run --corpus /tmp/dg/corpus --work /tmp/dg/work.db --target /tmp/dg/target.db
 uv run docgraph run --corpus /tmp/dg/corpus --work /tmp/dg/work.db --target /tmp/dg/target.db   # second run does nothing
 uv run docgraph bench                              # two-pass versus hold-all memory
-uv run pytest                                      # 42 tests, run serially
+uv run pytest                                      # tests
 ```
 
 ## Phases
@@ -42,7 +38,7 @@ phase's output, so a crash leaves each document either finished or not started f
 - `--force`: clear markers in the range first, then rerun it.
 - `--llm-anchor`: enable the anchoring fallback. Off by default; the example fallback is a stub.
 
-## Example run, synthetic
+## Example run
 
 200 documents, 16 exact duplicates (12 copies plus 4 with NUL bytes inserted), 6 with
 PII-like text. 184 canonical documents, 1,014 sections, 733 clusters, so 733 extractor calls
@@ -51,7 +47,7 @@ unanchored and skipped); 1,290 loaded; 6 quarantined. A rerun does zero work.
 `docgraph bench`: two-pass peak stays near 0.6 MiB from 2,000 to 32,000 sections while
 hold-all grows from 4.4 to 69.8 MiB.
 
-## Honest limits
+## Limits
 
 - The embedder is a hashing-trick bag of words, not a learned model. Clustering is coarse
   and over-merges some different paragraphs; the anchor check is what catches that.

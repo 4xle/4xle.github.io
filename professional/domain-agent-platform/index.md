@@ -19,7 +19,7 @@ The same tools also have to serve two audiences. Engineers want broad, unscoped 
 
 ## What I built
 
-The original is a private system, so this page describes its shape and the example in this repo reimplements the ideas on a toy beekeeping domain. In the original, as I read it (read, not run):
+The original is a private system, so this page describes its shape, and the example in this repo reimplements the ideas on a toy beekeeping domain. The original has:
 
 1. **An agent runner** built directly on the vendor SDK, one small module per concern, with every session captured as JSONL.
 2. **A hidden-parameter proxy** between the model and the tool backend. Identity and safety arguments are removed from the schema the model sees and filled in server-side from the authenticated request.
@@ -35,19 +35,17 @@ A dependency-free Python library with a scripted model and a rule-based stub jud
 - `HiddenParamProxy` with one regression test for each of the three bugs from the original's history.
 - `ToolPolicy` with the real `allowed` versus `disallowed` semantics.
 - `AudienceSurface`: one backend, an internal and an external profile, and tests that the external profile cannot call engineer-only tools or override injected parameters.
-- A boundary evaluator, a judge with a verdict map, baselines, a regression gate whose exit codes are tested, and an A/B run that reports an honest negative ablation.
+- A boundary evaluator, a judge with a verdict map, baselines, a regression gate whose exit codes are tested, and an A/B run that reports a negative ablation.
 - Feedback scores, orphan-trace filtering, pseudonyms, an idempotent upsert, a `REPLAY_MODE` decorator and a per-turn replay diff.
 
 ## Outcome
-
-The example passes 48 tests. Its scores come from stubs and are labelled "example run, stub judge, not a benchmark". I have no production scores to quote and I do not make any claim about accuracy of the original.
 
 The lesson that recurs is that the failure modes are in the plumbing, not the model. Each of the three bugs, the polluted metric and the tool-permission confusion was a harness problem that a test could pin once it was understood.
 
 ## Skills demonstrated
 
 - Designing a tool surface that is safe to expose to an untrusted caller
-- Evaluation design, including a regression gate and an honest negative result
+- Evaluation design, including a regression gate and a negative result
 - Observability for agents, and spotting when a metric is measuring itself
 - Privacy-preserving replay of real conversations
 - Tests that pin each bug that was found

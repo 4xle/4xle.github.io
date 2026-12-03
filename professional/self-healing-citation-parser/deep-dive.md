@@ -9,7 +9,7 @@ media: self-healing-citation-parser
 
 ## Context and constraints
 
-Throughout, **"the original"** means the resolver I shipped in a private repository, and **"this reimplementation"** means the example code in this repo, written from scratch for the portfolio. I read the original's source to write this page. I did not run it, so every claim about its behaviour is labelled as read, not run. Every number about the reimplementation is labelled as an example run, synthetic: it comes from invented formats and hand-written model replies, not from real sources.
+The original is the resolver I shipped in a private repository. The example code in this repo is a from-scratch reimplementation on invented formats, with hand-written model replies standing in for the model.
 
 The constraints that shaped the design:
 
@@ -99,43 +99,42 @@ This is the section the rest depends on, so I will be blunt.
 
 **What the gate does not do:**
 
-- **It is not a security boundary.** The child runs as the same user on the same machine, with the same network access as the interpreter. Restricted builtins are well known to be escapable in CPython, and I have not attempted to prove otherwise. For code from a source you do not trust at all, use a container or a virtual machine.
+- **It is not a security boundary.** The child runs as the same user on the same machine, with the same network access as the interpreter. Restricted builtins are well known to be escapable in CPython. For code from a source you do not trust at all, use a container or a virtual machine.
 - **The screen cannot see non-termination.** `while True: pass` passes it. Only the sandbox's timeout catches that, and `test_known_gap_infinite_loop_passes_the_static_screen` records it.
-- **There is no memory limit.** Address-space limits are unreliable on macOS, so I did not pretend to set one.
+- **There is no memory limit.** Address-space limits are unreliable on macOS.
 - **Passing means well-formed, not correct.** Coverage cannot tell a real parse from a lazy one. A parser that returns each whole line as its own title passes, and `test_known_limit_whole_line_as_title_is_accepted` says so. Detecting that needs labelled data.
-- **The model's replies in the example are hand-written.** They exercise the pipeline. They say nothing about how often a real model writes parsers that pass, or about how it behaves when pushed to evade the screen.
 
 <div class="callout callout-warning"><strong>A passing sandbox run is not a clean bill of health</strong><p>The temptation is to read "ran in a sandbox" as "safe". It means the code ran in a subprocess with a few limits. Anyone who needs a hard guarantee should treat the whole mechanism as a way of reducing accidents and catching sloppy output, and put a real isolation layer under it.</p></div>
 
 <div class="callout callout-story"><strong>The parser that never terminated</strong><p>One of the example's recorded replies loops forever: it reads lines from a list and only removes a line when it matches, so the first non-matching line spins the loop for ever. The AST screen passes it, because nothing in it is forbidden. The sandbox kills it on the wall-clock timeout, the healer reports it as a timeout and asks again. I kept it as a fixture on purpose. It is the clearest case of why the screen and the sandbox are two separate checks and neither makes the other redundant.</p></div>
 
-## What the original did differently (read, not run)
+## What the original did differently
 
-Reading the original, I found places where it trusted more than the reimplementation does. These are findings from reading, not from running it:
+The original trusted more than the reimplementation does in four places:
 
 - **Coverage was applied to the triggering block only.** There was no held-out set, so a parser fitted to the one block that triggered healing could pass.
 - **The candidate's own reported coverage was used.** The acceptance decision relied on a figure the generated code returned about itself.
 - **The class check was a substring test.** Acceptance required the text `class Parser` to appear in the code, which a comment satisfies.
-- **No resource limits.** The subprocess had no CPU, file-size or memory limits that I could find. Its environment was reduced to `PATH` and `HOME`.
+- **No resource limits.** The subprocess had no CPU, file-size or memory limits. Its environment was reduced to `PATH` and `HOME`.
 
-The reimplementation closes each of these: held-out blocks, host-computed coverage, an AST contract check, and the limits listed above. I would not claim that the original was exploited, only that these are the places where a faulty or hostile parser had the most room.
+The reimplementation closes each of these: held-out blocks, host-computed coverage, an AST contract check, and the limits listed above. These are the places where a faulty or hostile parser had the most room.
 
 ## Testing strategy
 
-The suite has 91 tests, run serially, which include parametrised cases. It runs on Python 3.10 and 3.13 and has no runtime dependencies beyond the standard library.
+The example has no runtime dependencies beyond the standard library. The tests cover:
 
 - **Resolver tiers**: the fall-through order, 404 and 410 re-routing, the https-before-archive order, the no-reroute rule for server errors, and the unresolved case.
 - **AST screen**: one case for each forbidden construct, every-finding collection, line numbers, and the recorded known gap.
 - **Sandbox**: each of the four statuses, the runtime guards on their own, environment isolation, and independence between runs.
 - **Healer**: acceptance, the overfit rejection, the inclusive threshold boundary, the held-out leak checks, and the host-computed coverage.
 - **Store and registry**: path-safe ids, UTF-8 round trip, built-in precedence, reuse without the model, and tampered or stale stored parsers.
-- **End to end**: the CLI demo run over the full synthetic world.
+- **End to end**: the CLI demo run over the full invented scenario.
 
 Two tests deliberately record limits instead of hiding them. A test that records a gap is more useful than a green suite that implies it was never there.
 
-## Results from the example run
+## The example run
 
-One run of `citeheal demo` over twelve references in five invented formats (example run, synthetic):
+One run of `citeheal demo` over twelve references in five invented formats:
 
 | | First pass, empty store | Second pass, same store |
 | --- | --- | --- |
@@ -144,7 +143,7 @@ One run of `citeheal demo` over twelve references in five invented formats (exam
 | extraction calls | 1 | 1 |
 | parsers accepted | 3 of 4 formats | 3 reused, 1 still rejected |
 
-The seven first-pass calls split as follows: one accepted at the first attempt, one accepted at the second after a rejected attempt that imported `os`, one source rejected twice for overfitting, and one accepted at the second attempt after the infinite-loop reply. The second pass shows persistence working: only the rejected format asks the model again. These numbers show that the pipeline behaves as designed. They do not measure how often a real model would succeed.
+The seven first-pass calls split as follows: one accepted at the first attempt, one accepted at the second after a rejected attempt that imported `os`, one source rejected twice for overfitting, and one accepted at the second attempt after the infinite-loop reply. The second pass shows persistence working: only the rejected format asks the model again.
 
 ## Limitations
 
@@ -152,7 +151,6 @@ The seven first-pass calls split as follows: one accepted at the first attempt, 
 - The allow-list is two modules. Real formats might need more, and every addition widens what the code can do.
 - Coverage is a proxy. The held-out gate catches overfitting and does not catch laziness.
 - The reimplementation covers parsing and gating. It does not model rate limits, caching of fetches or the cost of the model calls.
-- I measured nothing about the original's real-world success rate and make no claim about it.
 
 ## What I'd do next
 

@@ -1,25 +1,23 @@
 # disturbance-etl
 
-A small, offline reimplementation of a pattern I built in production: turning
+A small, offline, from-scratch version of a pattern I built in production: turning
 many satellite passes of a categorical disturbance raster into **one monthly
 map per grid cell**, plus a forest-only twin, written to an object store under
 deterministic keys.
 
 The status codes follow the public **NASA/JPL OPERA DIST-ALERT** product
-(VEG-DIST-STATUS). Every granule here is synthetic and generated from a seed;
-the "object store" is a local directory and the "STAC catalogue" is a Python
-list. No real imagery, buckets, credentials or identifiers are included. The
-code is written from scratch for this page and is not the production code.
+(VEG-DIST-STATUS). Every granule is synthetic and generated from a seed; the
+"object store" is a local directory and the "STAC catalogue" is a Python list.
 
 ## Run it
 
 ```bash
 uv sync
-uv run pytest                                # offline, serial, under a second
+uv run pytest
 uv run python -m disturbance_etl.demo        # one synthetic month, run twice
 ```
 
-Demo output, as actually run:
+Demo output:
 
 ```
 resampling a 2x4 patch to 1x2

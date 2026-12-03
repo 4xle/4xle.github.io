@@ -7,9 +7,9 @@ media: opera-disturbance-etl
 
 {% include video.html name="internals" caption="Alignment with mode resampling, the 6 > 3 > max composite, the empty-cell sentinel, success markers, and the per-cell fan-out." alt="Animated walkthrough of a granule being mode-resampled onto a cell, a stack of passes collapsing pixel by pixel under the priority rule, an empty cell receiving a no-data placeholder, a rerun skipping cells with markers, and a failing cell isolated from the rest" %}
 
-This page covers how the monthly composite works, the decisions behind it, and where the public example differs from what ran in production.
+This page covers how the monthly composite works, the decisions behind it, and where the example differs from what ran in production.
 
-The excerpts come from the example in this repo: a from-scratch, numpy-only reimplementation (about 750 lines for the ETL) with 89 offline tests on seeded synthetic granules. It is not the production code. Production used rasterio, GDAL, a cloud object store and a Dask cluster; the example replaces each with something small enough to read in one sitting.
+The excerpts come from the example in this repo: a from-scratch, numpy-only version (about 750 lines for the ETL) on seeded synthetic granules. Production used rasterio, GDAL, a cloud object store and a Dask cluster; the example replaces each with something small enough to read in one sitting.
 
 ## Context and constraints
 
@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix=f"cell-{cell.label}-") as tmp:
 
 ## Where the example goes further
 
-<div class="callout callout-warning"><strong>Reimplementation only</strong><p>The two behaviours below exist only in the example. Production wrote success markers but did not check them before doing work, and a cell's exception propagated out of the cluster map.</p></div>
+<div class="callout callout-warning"><strong>Example only</strong><p>The two behaviours below exist only in the example. Production wrote success markers but did not check them before doing work, and a cell's exception propagated out of the cluster map.</p></div>
 
 - **Idempotent skip.** A cell whose outputs both have markers is skipped. The marker is written after the object, and the object is written as `.partial` then renamed, so a crash leaves an object without a marker, which the next run treats as missing.
 - **Per-cell isolation.** Each cell runs inside a guard that turns an exception into a `FAILED` report. A deliberately malformed granule in one cell fails that cell; the other five finish:
@@ -110,7 +110,7 @@ On the second run every complete cell is skipped and only the failed one is retr
 
 ## Testing
 
-The example has 89 offline tests, run serially with `uv run pytest`. 55 cover the ETL and 34 cover the related freshness package below. The ETL tests concentrate on the rules and the failure paths:
+The ETL tests concentrate on the rules and the failure paths:
 
 - the priority rule case by case (6 beats 8, 3 beats 5, 6 beats 3, 0 plus no-data is 0, all no-data stays 255);
 - mode ties, no-data handling, and mean resampling inventing codes;
@@ -122,7 +122,7 @@ The example has 89 offline tests, run serially with `uv run pytest`. 55 cover th
 
 ## Related later work: a per-parcel freshness record
 
-Later I built a separate stage that reads the same family of OPERA layers (status, first-detection date and confidence) from a newer layer pyramid and reduces them to one record per polygon: how much changed, how recently, and how confidently, with a look-back clamped to 1,460 days and confidence tiers at 400 and 1,000. It does not read this ETL's output. The example includes a small reimplementation of it as `change_freshness`, with its own tests, because it exercises the same status semantics. It counts only the confirmed-ongoing codes 3 and 6 and leaves out 7 and 8, which is a simplification.
+Later I built a separate stage that reads the same family of OPERA layers (status, first-detection date and confidence) from a newer layer pyramid and reduces them to one record per polygon: how much changed, how recently, and how confidently, with a look-back clamped to 1,460 days and confidence tiers at 400 and 1,000. It does not read this ETL's output. The example includes a small version of it as `change_freshness`, because it exercises the same status semantics. It counts only the confirmed-ongoing codes 3 and 6 and leaves out 7 and 8, which is a simplification.
 
 ## Limitations
 

@@ -13,7 +13,7 @@ uv run spatialskel expand shapes.geojson F2 0..20 --tag 1a2b   # refuse if F2 ha
 uv run spatialskel rel shapes.geojson F1 F2         # coarse relation from skeletons only
 uv run spatialskel proxy -- cat result.txt          # replace big geometry values in output
 echo "$PAYLOAD" | uv run spatialskel hook          # pre-tool-use hook (JSON on stdin)
-uv run pytest                                       # tests (run serially)
+uv run pytest                                       # tests
 uv run python bench/run_bench.py                    # skeleton versus raw, checked with shapely
 ```
 
@@ -72,4 +72,4 @@ A field is replaced only if it parses at runtime as GeoJSON or WKT/EWKT geometry
 
 ## Tests
 
-`uv run pytest` runs 130 tests serially. They include a 400-pair comparison against `shapely`: every `disjoint` verdict is checked against exact intersection.
+`uv run pytest` runs the tests, including a 400-pair comparison against `shapely`: every `disjoint` verdict is checked against exact intersection.

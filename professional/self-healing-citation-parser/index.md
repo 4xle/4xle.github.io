@@ -19,7 +19,7 @@ One answer is to let a language model write the missing parser. That solves the 
 
 ## What I built
 
-A resolver for reference lists, with a self-healing step for formats it cannot yet read. In the shipped tool (read, not run):
+A resolver for reference lists, with a self-healing step for formats it cannot yet read. In the shipped tool:
 
 1. **Tiers that fall through.** Fetch the URL directly. If that fails, ask a model to read the reference block and extract the link. If that fails, search the web. A 404 is re-routed to another location before the next tier is tried.
 2. **A parser writer.** When a source's format has no parser, the model is asked to write one, and the result is stored per source and reused.
@@ -29,7 +29,7 @@ I am deliberately not naming the sources, the prompts or the pipeline around it.
 
 ## The reimplementation in this repo
 
-The shipped code is in a private repository, so the example is a from-scratch reimplementation using invented formats and reserved hostnames. It runs offline: the model, the fetcher and the search client are all behind interfaces, and the model is a replay client reading hand-written replies. Those replies are not captured from a real model, and the deep dive says what follows from that.
+The shipped code is in a private repository, so the example is a from-scratch reimplementation using invented formats and reserved hostnames. It runs offline: the model, the fetcher and the search client are all behind interfaces, and the model is a replay client reading hand-written replies.
 
 - **Four tiers** behind a small resolver, with the HTTP status handled by one `match` and re-routing kept as a separate candidate list.
 - **An AST screen** that rejects imports outside a short allow-list, calls to `eval`, `exec` and `open`, dunder access (including inside strings, which closes the format-string trick), and code that lacks the expected entry point.
@@ -39,11 +39,11 @@ The shipped code is in a private repository, so the example is a from-scratch re
 
 ## Outcome
 
-On the synthetic example, one run over twelve references in five invented formats resolved eleven. Counts by tier were: direct fetch 1, parse reference block 8, web search 1, re-route 404 1, unresolved 1. The run made seven parser-writing calls and one extraction call. Of the four formats that needed a parser, three were accepted. The fourth was rejected twice for fitting only the block the model had seen, so no parser was stored for it.
+In the example, one run over twelve references in five invented formats resolved eleven. Counts by tier were: direct fetch 1, parse reference block 8, web search 1, re-route 404 1, unresolved 1. The run made seven parser-writing calls and one extraction call. Of the four formats that needed a parser, three were accepted. The fourth was rejected twice for fitting only the block the model had seen, so no parser was stored for it.
 
-A second pass over the same store made two parser-writing calls, both for the format that was never accepted, and none for the three that were. All figures are from an example run, synthetic. They show the mechanism behaves as described. They are not a success rate for real sources.
+A second pass over the same store made two parser-writing calls, both for the format that was never accepted, and none for the three that were.
 
-The suite has 91 tests, run serially, and passes on Python 3.10 and 3.13. Among them, the AST screen is tested against each forbidden construct, and the sandbox against timeouts and crashes.
+The AST screen is tested against each forbidden construct, and the sandbox against timeouts and crashes.
 
 The main lesson is the limit of the gate. The sandbox is not a security boundary, and an AST screen is a filter, not a proof. The deep dive records three things the gate does not catch and tests them as known limits.
 

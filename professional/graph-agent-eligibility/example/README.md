@@ -1,9 +1,9 @@
 # grant-graph
 
-A small, offline re-implementation of a pattern I built in production (the tri-state scoring and the grounding guard are this example's own design, not production behaviour): an agent that
+A small re-implementation of a pattern I built in production: an agent that
 walks a knowledge graph to answer "what am I eligible for?", scoring each rule as
 **pass / fail / unknown** so that missing data never silently counts either way.
-The domain here is invented (community grants) and all data is synthetic.
+The domain here is invented (community grants).
 
 ```
 region <--available_in-- listing --documented_in--> document <--in_document-- section
@@ -14,15 +14,15 @@ listing --funded_by----> funding_program --requires--> rule
 ```
 
 A seeded generator (`synthetic.py`) builds 19,200 listings, 19,200 documents, about 1.06 million sections, 48,844 rule nodes,
-8 regions, 160 practices and 120 funding programmes (1,143,274 nodes, 1,314,394 edges, the production scale) with no real data.
+8 regions, 160 practices and 120 funding programmes (1,143,274 nodes, 1,314,394 edges, the production scale).
 
 ## Run it
 
 ```bash
 uv run grant-graph-demo   # generate the graph, three agent walks, ingest comparison
-uv run grant-graph-bench  # example benchmark: sizes, tool latencies, ingest at 20 / 2,000 / 19,200 docs (takes about 5 minutes)
+uv run grant-graph-bench  # benchmark: sizes, tool latencies, ingest at 20 / 2,000 / 19,200 docs (takes about 5 minutes)
 uv run grant-graph-export-viz  # regenerate the data behind the browser explorer (about 7 MB gzip)
-uv run pytest             # 143 fast tests on a 300-listing fixture, no network
+uv run pytest             # tests on a 300-listing fixture, no network
 uv run pytest -m scale    # tests over the full production-scale graph
 ```
 
@@ -42,26 +42,9 @@ uv run pytest -m scale    # tests over the full production-scale graph
 | `export_viz.py` | `grant-graph-export-viz`: writes the synthetic graph as compact typed arrays (positions, edges, edge relations, rules, listings, verdicts) plus recorded agent walks as typed event lists to `assets/animations/graph-agent-eligibility/explorer/`, for the cosmos.gl page `explorer.html`. Deterministic: same seed, same bytes. Re-run it after changing the generator, tools or policy. |
 | `bench.py` | `grant-graph-bench`: graph size, generation time, agent walk time, per-tool latency and ingest at three sizes. |
 
-## What the tests cover
+## Benchmark
 
-- Every operator's pass and fail case; missing values, unsupported operators,
-  type mismatches (including `bool` posing as a number) and malformed rules all
-  give UNKNOWN.
-- Unknown propagation: removing any one attribute can turn PASS into UNKNOWN but
-  never into FAIL; a known FAIL still dominates unknowns.
-- Generator: determinism, counts, the rule -> practice -> listing -> funding_program shape, malformed rules.
-- Tools: all 23 on valid arguments, 24 kinds of bad call, malformed envelopes, the grounding guard.
-- Events: the typed stream a walk emits (plan first, a result and context after every call, a cited answer last).
-- Agent: the 14-step cap, the single no-tools synthesis event, an early finish, a tour of 17+ tools, recovery from a refused `evaluate`.
-- Ingest: statement counts, identical results from both strategies, idempotent
-  re-runs, duplicate ids in one batch, rejecting bad embeddings before any SQL
-  runs, and a failed load that rolls back both the rows and the `DROP INDEX`.
-- Two `scale`-marked tests build the full production-scale graph, check counts and the payload budget, and walk it.
-
-## Example benchmark
-
-Synthetic data, this machine (macOS laptop, SQLite in-process, Python 3.13), `uv run grant-graph-bench`.
-These are the example's own numbers; they are not production measurements.
+Measured on a macOS laptop (SQLite in-process, Python 3.13) with `uv run grant-graph-bench`.
 
 - Graph: 19,200 listings, 1,143,274 nodes, 1,314,394 edges, generated in about 3.1 s (about 970 MB peak RSS).
 - Agent walk over that graph: median about 83 ms (range about 20-156 ms over 20 runs).

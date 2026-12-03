@@ -57,7 +57,7 @@ echo '{"tool_name":"Bash","tool_input":{"command":"cat .env"}}' \
 
 ## Test data
 
-No string in this repository looks like a live credential. Fake tokens are
+Fake tokens are
 built at test time from split prefixes and a readable filler
 (`FakeTestValue0…`), so scanners and push protection stay quiet while the real
 format rules are still exercised.

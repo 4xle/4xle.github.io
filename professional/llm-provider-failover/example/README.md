@@ -4,8 +4,7 @@ A small, dependency-free Python library showing how to fail over between LLM
 providers for **streaming** responses without ever showing the user a garbled,
 duplicated answer.
 
-It is a generic re-implementation of a pattern, written from scratch on fake
-providers. There is no network access and no real credentials anywhere.
+It is a from-scratch version of a pattern, on fake providers.
 
 ## The rule
 
@@ -32,13 +31,13 @@ answer stands.
 ## Run it
 
 ```bash
-uv run pytest                              # 30 tests, offline, under a second
+uv run pytest                              # tests, offline, under a second
 uv run python -m failover_gateway.demo     # the four scenarios, printed
 ```
 
 Requires Python 3.11+ (`asyncio.timeout`) and [uv](https://docs.astral.sh/uv/).
 
-## Failure modes covered by tests
+## Failure modes handled
 
 - primary fails before its first chunk: fails over, the client sees only the secondary's text
 - primary goes silent: times out after `first_chunk_timeout`, fails over

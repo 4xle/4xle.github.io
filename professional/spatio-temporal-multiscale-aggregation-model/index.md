@@ -37,9 +37,9 @@ The statistical model was conceived by a subject-matter expert. My part was work
 
 ## What the public example adds
 
-The production code is not public, so the example in this repository is a clean reimplementation of the idea on synthetic data. It goes further than production did, and I label that clearly. It adds a manifest of which months are complete, fingerprints so a rerun skips finished work, checkpoints so a backfill can be stopped and restarted, a ledger-driven scheduler that waits for late data, and typed statuses for months that cannot be scored. These are what I would add to the production design, informed by its weak points. The [deep dive]({{ '/professional/spatio-temporal-multiscale-aggregation-model/deep-dive/' | relative_url }}) separates the two throughout.
+The production code is not public, so the example in this repository is a from-scratch version of the idea on synthetic data. It goes further than production did. It adds a manifest of which months are complete, fingerprints so a rerun skips finished work, checkpoints so a backfill can be stopped and restarted, a ledger-driven scheduler that waits for late data, and typed statuses for months that cannot be scored. These are what I would add to the production design, informed by its weak points. The [deep dive]({{ '/professional/spatio-temporal-multiscale-aggregation-model/deep-dive/' | relative_url }}) covers production and the example separately.
 
-The example runs 104 months for 4 parcels in well under a second. A rerun computes nothing and skips all 416 parcel-months. Both figures were measured on the example.
+The example runs 104 months for 4 parcels in well under a second. A rerun computes nothing and skips all 416 parcel-months.
 
 ## Skills demonstrated
 
@@ -47,9 +47,9 @@ The example runs 104 months for 4 parcels in well under a second. A rerun comput
 - Seasonal anomaly scoring against a same-month baseline
 - Raster processing with NumPy: nodata handling, vectorised point-in-polygon masks
 - Idempotent, resumable batch design (in the example)
-- Honest handling of "no answer" cases, learned from production mistakes
+- Explicit handling of "no answer" cases, learned from production mistakes
 
 ## Links
 
 - [Deep dive]({{ '/professional/spatio-temporal-multiscale-aggregation-model/deep-dive/' | relative_url }}): design, what ran in production versus the example, failures, limits
-- Example code: a small Python package with 45 offline tests, in `professional/spatio-temporal-multiscale-aggregation-model/example`
+- Example code: a small Python package, in `professional/spatio-temporal-multiscale-aggregation-model/example`

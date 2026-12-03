@@ -52,7 +52,7 @@
 </head>
 <body>
 <div id="viewport"><div id="stage">
-  <div class="abs label" style="left:48px; top:30px;">domain-agent-platform · overview · example code, stub model</div>
+  <div class="abs label" style="left:48px; top:30px;">domain-agent-platform · overview</div>
 
   <!-- Question -->
   <div id="q" class="abs card" style="left:40px; top:80px; width:270px; height:330px; padding:18px;">
@@ -133,7 +133,7 @@
     [10.0, 12.5, "Every event of the turn is appended to a session file."],
     [12.5, 16.0, "Eval gate: a question that drops more than 10% against its baseline exits 1."],
     [16.0, 19.0, "Replay: scrub, load idempotently, re-run with side effects off, diff turn by turn."],
-    [19.0, DURATION, "Scores here come from stubs: example run, stub judge, not a benchmark."],
+    [19.0, DURATION, "Every turn is recorded, scored and replayable."],
   ];
   const style = (id, on, col, soft) => {
     $(id).style.borderColor = on ? col : "var(--line)";

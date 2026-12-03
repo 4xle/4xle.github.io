@@ -39,7 +39,7 @@ In production this ran per cell across a 30-worker Dask cluster, each worker wit
 
 ## The example in this repo
 
-A from-scratch, offline reimplementation on synthetic data, with no cloud services: a fake catalogue, a local directory as the object store, and six grid cells. It reproduces the steps above and adds two things production did not have: it **skips cells whose success markers already exist**, and **one bad cell is reported without stopping the rest**. The demo's run includes a deliberately malformed granule to prove it.
+A from-scratch, offline version on synthetic data, with no cloud services: a fake catalogue, a local directory as the object store, and six grid cells. It reproduces the steps above and adds two things production did not have: it **skips cells whose success markers already exist**, and **one bad cell is reported without stopping the rest**. The demo's run includes a deliberately malformed granule to show it.
 
 ## Skills demonstrated
 
@@ -50,6 +50,6 @@ A from-scratch, offline reimplementation on synthetic data, with no cloud servic
 
 ## Links
 
-- [Deep dive]({{ '/professional/opera-disturbance-etl/deep-dive/' | relative_url }}): the composite rule, alignment, memory, the object store, what is production versus reimplementation-only, and what I would change
-- Example code: a numpy-only package with 89 offline tests, in `professional/opera-disturbance-etl/example`
+- [Deep dive]({{ '/professional/opera-disturbance-etl/deep-dive/' | relative_url }}): the composite rule, alignment, memory, the object store, what is production versus example-only, and what I would change
+- Example code: a numpy-only package, in `professional/opera-disturbance-etl/example`
 - Data credit: OPERA DIST-ALERT is produced by NASA JPL's OPERA project and distributed by NASA LP DAAC. Forest classes follow the public NLCD legend.

@@ -7,11 +7,9 @@ media: llm-provider-failover
 
 {% include video.html name="internals" caption="Seven requests through the failover client: breaker states, the first-chunk timeout and the commit counter." alt="Animated walkthrough of the failover loop, circuit breakers and commit counter across seven scenarios" %}
 
-This page covers how the failover path works inside, the decisions behind it, two bugs that shaped it, and what it deliberately does not do. The code excerpts come from the public example, a from-scratch re-implementation on fake providers. It has no dependencies and 30 offline tests.
+This page covers how the failover path works inside, the decisions behind it, two bugs that shaped it, and what it deliberately does not do. The code excerpts come from the public example, a from-scratch version on fake providers, with no dependencies.
 
 ## Where the original stopped and the example goes further
-
-I should be precise about what ran in production and what is new here.
 
 The production version was a **per-request, single-shot fallback**. If the primary provider failed and nothing had been written to the client, the request was retried once on the backup. There was no shared state between requests. Every request paid the cost of discovering the outage again, which in the worst case meant a full first-chunk timeout.
 
@@ -47,7 +45,7 @@ A mid-stream failure still counts against the provider's breaker. The request ca
 
 ## Decision 2: count before you write
 
-<div class="callout callout-story"><strong>The counter that was one write too late</strong><p>The first version incremented the write counter <em>after</em> each successful write to the stream store. Review caught the gap: if the store write itself raised, the failure was misattributed to the provider and could trigger provider fallback. The stated rationale for the fix was that a stream-store failure must not trigger provider fallback. Moving the increment above the write, and treating a failed write as committed, closed it. The wrong direction in principle risks a second answer being appended behind bytes that may already have gone out, which is why the rule errs towards one failed request instead.</p></div>
+<div class="callout callout-story"><strong>The counter that was one write too late</strong><p>The first version incremented the write counter <em>after</em> each successful write to the stream store. Review caught the gap: if the store write itself raised, the failure was misattributed to the provider and could trigger provider fallback. The rule behind the fix is that a stream-store failure must not trigger provider fallback. Moving the increment above the write, and treating a failed write as committed, closed it. The wrong direction in principle risks a second answer being appended behind bytes that may already have gone out, which is why the rule errs towards one failed request instead.</p></div>
 
 The example keeps the fix and states the asymmetry in the docstring:
 
@@ -102,7 +100,7 @@ def try_acquire(self) -> bool:
             return False
 ```
 
-The open-to-half-open transition is lazy: it happens when `state` is read, not on a timer. This avoids a background task and keeps the breaker a plain object. The single-probe flag matters under concurrency. Without it, every request that arrived during the first instant of half-open would rush a provider that may still be down. Every acquired probe slot must be given back whatever happens. The client releases it in a catch-all branch, so a cancelled request or an unexpected exception cannot leave the breaker stuck half-open with no probe ever admitted again. An earlier version of the example had exactly that hole, found by a later review of the example and now covered by two tests.
+The open-to-half-open transition is lazy: it happens when `state` is read, not on a timer. This avoids a background task and keeps the breaker a plain object. The single-probe flag matters under concurrency. Without it, every request that arrived during the first instant of half-open would rush a provider that may still be down. Every acquired probe slot must be given back whatever happens. The client releases it in a catch-all branch, so a cancelled request or an unexpected exception cannot leave the breaker stuck half-open with no probe ever admitted again. An earlier version of the example had exactly that hole, found in review and since fixed.
 
 ## Decision 5: credentials per subprocess, by allowlist
 
@@ -125,15 +123,15 @@ The trade-off is real. An overlay is convenient: proxies, certificates and local
 
 Every rule above exists because the answers stream. An internal assessment of streaming this same assistant's responses (written before streaming was built) is useful context, because it came out the other way. It estimated that streaming infrastructure would add **47-78% to infrastructure cost**, for a **2-3 second improvement in perceived latency**. It recommended optimistic UI and progress indicators instead, and streaming was built anyway.
 
-Two caveats. Those figures are planning estimates, not measurements. And the same document quotes a 3-5 second perceived improvement in another section, so even its own numbers do not quite agree. The lesson I take from it is not the exact percentage. Streaming has a running cost and a complexity cost, and the failover rules on this page are part of that complexity cost. Where the answer is short, a non-streamed response can fail over freely at any point, and none of this machinery is needed.
+Those figures are planning estimates, and the same document quotes a 3-5 second perceived improvement in another section, so even its own numbers do not quite agree. The lesson I take from it is not the exact percentage. Streaming has a running cost and a complexity cost, and the failover rules on this page are part of that complexity cost. Where the answer is short, a non-streamed response can fail over freely at any point, and none of this machinery is needed.
 
 ## Testing strategy
 
-All 30 tests run offline in well under a second:
+The tests run offline in well under a second:
 
-- **Breaker (10)**: every transition, the exact edge of the reset window (29.9 s stays open, 30 s goes half-open), single-probe admission, probe failure restarting the cool-down, `release()` leaving health untouched, and rejection of nonsense configuration.
-- **Client (13)**: healthy path; failure before the first chunk; silence until timeout; failure mid-stream (asserting the sink holds only the partial text and the backup's call count is zero); mid-stream failures still tripping the breaker; a slow stream whose total time is 2.4 times the timeout completing normally; an open breaker skipping the provider without calling it; a half-open probe readmitting a recovered provider; all providers failing with the full trail; a broken sink raising `SinkError` with no failover and a closed breaker; a cancelled or crashed half-open probe releasing its slot so the breaker is never wedged.
-- **Child environment (7)**: own key under the generic name, unrelated secrets dropped, parent never mutated, missing credential failing at build time, value-based leak detection, and a real subprocess.
+- **Breaker**: every transition, the exact edge of the reset window (29.9 s stays open, 30 s goes half-open), single-probe admission, probe failure restarting the cool-down, `release()` leaving health untouched, and rejection of nonsense configuration.
+- **Client**: healthy path; failure before the first chunk; silence until timeout; failure mid-stream (asserting the sink holds only the partial text and the backup's call count is zero); mid-stream failures still tripping the breaker; a slow stream whose total time is 2.4 times the timeout completing normally; an open breaker skipping the provider without calling it; a half-open probe readmitting a recovered provider; all providers failing with the full trail; a broken sink raising `SinkError` with no failover and a closed breaker; a cancelled or crashed half-open probe releasing its slot so the breaker is never wedged.
+- **Child environment**: own key under the generic name, unrelated secrets dropped, parent never mutated, missing credential failing at build time, value-based leak detection, and a real subprocess.
 
 The fake providers take a list of failure modes consumed one per call. That makes multi-request scenarios such as "fail, fail, then recover" read as data rather than mock plumbing.
 

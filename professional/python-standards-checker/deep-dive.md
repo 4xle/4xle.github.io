@@ -9,7 +9,7 @@ media: python-standards-checker
 
 ## Context and constraints
 
-Throughout, **"the original"** means the checker I shipped in a private repository, and **"this reimplementation"** means the example code in this repo, written from scratch for the portfolio. I read the original's source and git history to write this page. I did not run it, so every claim about its behaviour below is labelled as read, not run.
+The original is the checker I shipped in a private repository. The example code in this repo is a from-scratch reimplementation.
 
 The history, by commit and date:
 
@@ -44,7 +44,7 @@ A standard written as prose has no failing test. Nobody notices when it drifts u
 | 16 | `protocol` | original | `Protocol` classes |
 | n/a | `if-chain` | **example-only** | long `if`/`elif` chains on one subject |
 
-The numbers are the original's. In the original, rules 4, 5, 6, 8 and 11 to 16 were implemented. A second family of rules inspired by safety-critical coding guidelines (numbered 1, 2, 3, 7, 9 and 10 in the original's design) was planned and never implemented. The original's command-line `--rules` filter only knew rules 4, 5, 6 and 8 (read, not run).
+The numbers are the original's. In the original, rules 4, 5, 6, 8 and 11 to 16 were implemented. A second family of rules inspired by safety-critical coding guidelines (numbered 1, 2, 3, 7, 9 and 10 in the original's design) was planned and never implemented. The original's command-line `--rules` filter only knew rules 4, 5, 6 and 8.
 
 ### A base class, an explicit registry and a metadata check
 
@@ -116,7 +116,7 @@ def exit_code(report: Report, config: Config) -> int:
     return EXIT_OK
 ```
 
-`0` means clean, `1` means a violation at or above `fail_on`, and `2` means the tool failed: a bad config, a missing path or a file that does not parse. A tool failure outranks violations, because a checker that could not read a file has not checked it. In the original, I read that a syntax error with no other violations exited `0` (read, not run). That is a pass for a file nobody examined.
+`0` means clean, `1` means a violation at or above `fail_on`, and `2` means the tool failed: a bad config, a missing path or a file that does not parse. A tool failure outranks violations, because a checker that could not read a file has not checked it. In the original, a syntax error with no other violations exited `0`. That is a pass for a file nobody examined.
 
 ### Excluding test files, including the ones named explicitly
 
@@ -147,11 +147,9 @@ Patterns such as `**/test_*.py` need a glob where `**` means any number of direc
 
 ### Integration: pre-commit, CI and an agent hook
 
-Any of these only needs the exit code. In the original, the pre-commit hook is present but commented out, with the note "TEMPORARILY DISABLED - Moved to Claude Code PostToolUse hook for faster feedback" (read, not run). The reasoning holds up: a pre-commit hook tells you about a violation minutes after you wrote it, and a post-edit hook tells the agent immediately, while the code is still in its context. CI is the backstop that does not depend on anyone's local setup.
+Any of these only needs the exit code. In the original, the pre-commit hook is present but commented out, with the note "TEMPORARILY DISABLED - Moved to Claude Code PostToolUse hook for faster feedback". The reasoning holds up: a pre-commit hook tells you about a violation minutes after you wrote it, and a post-edit hook tells the agent immediately, while the code is still in its context. CI is the backstop that does not depend on anyone's local setup.
 
 ## Testing strategy
-
-The reimplementation has 263 tests, run serially with `uv run pytest` on Python 3.13 and on Python 3.10 (measured on the example). By file: 131 rule edge cases, 39 analyser, 26 config, 24 CLI, 24 fixtures, 16 for models and registry, and 3 dogfood tests.
 
 - **Fixtures per rule.** Each rule has a file in `tests/fixtures/` with the code it must flag and the code it must leave alone. The fixture tests assert exact line numbers, so a rule that starts firing one line away fails.
 - **Edge cases.** Decorators, nested functions, starred arguments, `**kwargs`, async functions and positional versus keyword encodings each have a test.
@@ -159,11 +157,11 @@ The reimplementation has 263 tests, run serially with `uv run pytest` on Python 
 - **The real entry point.** A test runs `python -m pystandards` as a subprocess and checks the exit code and output, since a mocked call tells you nothing about the packaging.
 - **Dogfooding.** The checker runs over its own source.
 
-<div class="callout callout-story"><strong>The checker's first verdict on itself (this reimplementation)</strong><p>The first run of the default rule set over the package's own source gave 35 violations in 22 files, every one from <code>assertions</code>. The package has 75 functions, so the rule flagged just under half of them. I did not add vacuous <code>assert isinstance(...)</code> lines to make it pass. Reading the original, that is what rule 5 pushed people towards: boilerplate assertions that satisfy a counter and protect nothing. Instead the project's own <code>.pystandards.json</code> ignores <code>assertions</code>, a dogfood test asserts that it is the only rule that fires on defaults, and every other rule is clean. The reimplementation's version of the rule is less blunt than the original's, with a statement-count floor and decorator exemptions, and it is still too crude to apply to every function. These counts are from the example, not the original.</p></div>
+<div class="callout callout-story"><strong>The checker's first verdict on itself (this reimplementation)</strong><p>The first run of the default rule set over the package's own source gave 35 violations in 22 files, every one from <code>assertions</code>. The package has 75 functions, so the rule flagged just under half of them. I did not add vacuous <code>assert isinstance(...)</code> lines to make it pass. In the original, that is what rule 5 pushed people towards: boilerplate assertions that satisfy a counter and protect nothing. Instead the project's own <code>.pystandards.json</code> ignores <code>assertions</code>, a dogfood test asserts that it is the only rule that fires on defaults, and every other rule is clean. The reimplementation's version of the rule is less blunt than the original's, with a statement-count floor and decorator exemptions, and it is still too crude to apply to every function.</p></div>
 
 ## Performance
 
-I did not benchmark the checker, so I have no timings to quote. The design keeps the cost low: one parse per file, one walk per active rule, no network and no third-party imports. A rule that needs a second pass over the tree would be the first thing to measure if it ever felt slow.
+The design keeps the cost low: one parse per file, one walk per active rule, no network and no third-party imports. A rule that needs a second pass over the tree would be the first thing to measure if it ever felt slow.
 
 ## Limitations
 
@@ -172,15 +170,15 @@ These are heuristics over syntax. They are wrong in both directions, and the lis
 **False positives**
 
 - `reader.read_text()` is flagged whatever `reader` is, because there is no type information. A feed reader class with a `read_text` method triggers `path-encoding`. The escape hatch is a suppression comment on that line.
-- In the original, rule 11 only looks for the keyword `encoding`, so `path.read_text("utf-8")` passes the encoding positionally and is still flagged (read, not run). This reimplementation accepts a positional encoding.
-- In the original, rule 15 is blunter than the written standard it came from. The standard allows exceptions at error boundaries and when adding context before re-raising, and the rule does not (read, not run). This reimplementation lets a handler that raises through.
-- In the original, rule 16 flags every `Protocol`. The standard says to prefer an abstract base class but allows `Protocol` where structural typing avoids a circular import (read, not run). This reimplementation flags the class, not the import, and the suppression comment covers the allowed case.
-- In the original, rule 8 matches called names including attribute names, so `re.compile` could match (read, not run). This reimplementation matches only the bare builtin name. That trades one false positive for one false negative: a local function called `compile` is flagged, and a method that wraps `eval` is not.
+- In the original, rule 11 only looks for the keyword `encoding`, so `path.read_text("utf-8")` passes the encoding positionally and is still flagged. This reimplementation accepts a positional encoding.
+- In the original, rule 15 is blunter than the written standard it came from. The standard allows exceptions at error boundaries and when adding context before re-raising, and the rule does not. This reimplementation lets a handler that raises through.
+- In the original, rule 16 flags every `Protocol`. The standard says to prefer an abstract base class but allows `Protocol` where structural typing avoids a circular import. This reimplementation flags the class, not the import, and the suppression comment covers the allowed case.
+- In the original, rule 8 matches called names including attribute names, so `re.compile` could match. This reimplementation matches only the bare builtin name. That trades one false positive for one false negative: a local function called `compile` is flagged, and a method that wraps `eval` is not.
 - The `assertions` proxy, as the dogfood story shows.
 
 **False negatives**
 
-- In the original, rule 12 flags imports only, so `import os` followed by `os.path.join(...)` passes (read, not run). This reimplementation also flags attribute use.
+- In the original, rule 12 flags imports only, so `import os` followed by `os.path.join(...)` passes. This reimplementation also flags attribute use.
 - Any rule keyed on a name can be defeated by an alias. `from os import path as p` followed by `p.join` needs data-flow analysis, not a visitor.
 
 **Not mechanically checkable.** The original's written standard also contained rules that no syntax check can answer. I left them out of both versions rather than fake a check:

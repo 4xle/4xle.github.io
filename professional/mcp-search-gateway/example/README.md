@@ -12,14 +12,14 @@ three meta-tools instead:
 
 plus `request_shutdown(confirmation)` for the shared daemon.
 
-Everything here is synthetic: a working calculator, a working in-memory notes
+The backends are invented: a working calculator, a working in-memory notes
 store, and ten template-generated backends (calendar, tickets, files, …) that
-only exist so the catalogue has a realistic size (151 tools).
+give the catalogue a realistic size (151 tools).
 
 ## Run it
 
 ```bash
-uv run pytest                              # 90 tests, offline, < 1 s
+uv run pytest                              # tests, offline, < 1 s
 uv run python -m toolgate.report            # token arithmetic
 uv run python -m toolgate.stdio             # JSON-RPC over stdin/stdout
 ```
@@ -48,7 +48,7 @@ Example stdio session (one JSON object per line):
 | `stdio.py` | newline-delimited JSON-RPC transport (protocol-light, not an SDK) |
 | `report.py` | eager versus lazy token arithmetic |
 
-## Numbers (measured on this example)
+## Numbers
 
 Token counts come from `toolgate.tokens.estimate_tokens`: letter runs cost one
 token per four characters, digit runs one per three digits, every other

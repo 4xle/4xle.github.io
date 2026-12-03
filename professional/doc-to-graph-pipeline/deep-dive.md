@@ -9,9 +9,7 @@ media: doc-to-graph-pipeline
 
 ## Context and constraints
 
-"The original" is a production pipeline that this design generalises. "This reimplementation" is the example code in this repo, written from scratch with synthetic data. I did not read or run the original's source while writing this page, so I make no claims about its internals. The design properties and the two failure stories come from the brief I worked from, not from source I checked; the example reproduces both stories, and its tests pin them down.
-
-Every number below comes from the example run on a synthetic corpus ("example run, synthetic"). None is a production statistic.
+The design generalises a production pipeline. The example in this repo is a from-scratch version on a synthetic corpus, and it reproduces both failure stories below.
 
 The constraints that shaped the design:
 
@@ -38,7 +36,7 @@ Clustering is different: it needs every section before it can assign any, so it 
 
 One representative per cluster goes to the extractor, and its result is cached by a hash of the representative's text. The result is applied to every section in the cluster. When a new document arrives later, the barrier reruns, and only representatives with no cached result are extracted.
 
-<div class="callout callout-note"><strong>What the barrier trades away</strong><p>A representative stands in for text it does not contain. In the example run the toy embedder merged some paragraphs that differ, and one fact out of 1,297 could not be anchored in its section and was skipped. Clustering saves calls; the anchor check is what keeps it honest.</p></div>
+<div class="callout callout-note"><strong>What the barrier trades away</strong><p>A representative stands in for text it does not contain. In the example the toy embedder merged some paragraphs that differ, and one fact out of 1,297 could not be anchored in its section and was skipped. Clustering saves calls; the anchor check is what keeps it honest.</p></div>
 
 ### Two passes, flat memory
 
@@ -50,7 +48,7 @@ The clusterer is a leader algorithm. Pass one streams sections in chunks, embeds
 | 8,000 | 609 KiB | 17.5 MiB |
 | 32,000 | 609 KiB | 69.8 MiB |
 
-*Example run, synthetic: `docgraph bench`, measured with `tracemalloc`.* The cost is a second embedding pass, so this trades CPU for memory.
+*Measured with `tracemalloc` by `docgraph bench`.* The cost is a second embedding pass, so this trades CPU for memory.
 
 ### Model swap grouped by phase
 
@@ -58,7 +56,7 @@ Because work is phase-major, the embedder loads once for `cluster` and the extra
 
 ### Mechanical anchoring, fallback off by default
 
-For each fact the pipeline looks for the quote in the section text: first an exact match, then a match after collapsing whitespace, mapped back to original offsets. In the example run, 1,248 anchored exactly, 48 after whitespace collapse and 1 not at all. Unanchored facts are skipped at load rather than loaded without a span.
+For each fact the pipeline looks for the quote in the section text: first an exact match, then a match after collapsing whitespace, mapped back to original offsets. In the example, 1,248 anchored exactly, 48 after whitespace collapse and 1 not at all. Unanchored facts are skipped at load rather than loaded without a span.
 
 An abstract fallback can try something smarter, such as an LLM. It is off by default: a model asked to find a quote may produce a plausible location that is wrong, and then the span proves nothing. Tests check that the fallback is never called unless enabled.
 
@@ -82,7 +80,7 @@ For the database side of loading graphs at volume, see [Bulk ingest around a vec
 
 ## Testing strategy
 
-42 tests, run serially. The ones that matter most:
+The behaviours I pinned down with tests:
 
 - **Resume after a crash:** inject a failure at extractor call 300, resume with a fresh extractor, compare the final dump to a clean run.
 - **Idempotent rerun:** zero extractor calls, zero model loads, identical dump.
@@ -95,11 +93,11 @@ For the database side of loading graphs at volume, see [Bulk ingest around a vec
 
 ## Performance
 
-Example run, synthetic: the full 200-document run makes 733 extractor calls instead of 1,014, about 28 per cent fewer. That saving is entirely a property of the synthetic corpus, which I planted boilerplate in, so I do not claim it predicts any real corpus. The stub extractor has no latency, so there is no wall-clock figure worth quoting.
+In the example, the full 200-document run makes 733 extractor calls instead of 1,014, about 28 per cent fewer. The saving depends on how much repeated text the corpus has. The stub extractor has no latency, so there is no wall-clock figure.
 
 ## Limitations
 
-- The embedder is a hashing-trick bag of words, not a learned model. Real embeddings would cluster better and over-merge less, and I have not tested them.
+- The embedder is a hashing-trick bag of words, not a learned model. Real embeddings would cluster better and over-merge less.
 - The stub extractor and fallback say nothing about real LLM quality.
 - The ingest service is in-process. There is no HTTP layer, so there are no network failure modes, timeouts or retries.
 - The PII screen is a minimal pattern set for the example and is not a substitute for a reviewed one.

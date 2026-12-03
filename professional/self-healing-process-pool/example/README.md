@@ -5,7 +5,7 @@ calls into crash-prone native code (raster and geometry libraries are the usual
 suspects). No dependencies beyond the standard library; Python 3.11+.
 
 ```bash
-uv run pytest                       # 33 tests, real processes, real crashes, ~10 s
+uv run pytest                       # real processes, real crashes
 uv run python -m healing_pool.demo  # one mixed batch, printed step by step
 uv run python bench.py              # what the isolation costs on your machine
 ```
