@@ -1,0 +1,5 @@
+References
+[1] Seed storage guide. https://docs.example/seed-storage
+[2] Compost temperature log. http://notes.invalid/compost
+[3] Irrigation scheduling. https://papers.test/irrigation-old
+[4] Pest scouting checklist. https://docs.example/scouting

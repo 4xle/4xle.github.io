@@ -1,0 +1,5 @@
+Notes
+{1} Rope splicing || https://docs.example/splicing
+{2} Knot strength tests || https://papers.test/knots
+{3} Pulley ratios || https://docs.example/pulleys
+{4} Block and tackle || https://notes.invalid/tackle

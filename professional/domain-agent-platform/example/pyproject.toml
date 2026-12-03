@@ -1,0 +1,27 @@
+[project]
+name = "domain-agent-platform"
+version = "0.1.0"
+description = "Example: a generic domain-expert agent harness with hidden-param injection, an eval and regression gate, tracing metrics and a scrubbing replay harness. Stub LLM and judge, toy domain."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+domainagent = "domainagent.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/domainagent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100

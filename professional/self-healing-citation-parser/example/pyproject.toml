@@ -1,0 +1,27 @@
+[project]
+name = "self-healing-citation-parser"
+version = "0.1.0"
+description = "Example: tiered reference resolution where an LLM-written parser is untrusted code, accepted only after an AST check and a held-out sandbox run."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+citeheal = "citeheal.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/citeheal"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100

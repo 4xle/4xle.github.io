@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graph eligibility agent: internals</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1c1f26; --muted: #677083; --line: #cfd3db; --code: #eef0f4;
+    --agent: #3657d6; --agent-soft: rgba(54, 87, 214, .13); --tool: #7a4fd0; --tool-soft: rgba(122, 79, 208, .12);
+    --pass: #2b8a3e; --fail: #d1323a; --unknown: #c98a00;
+    --pass-soft: #e6f4ea; --fail-soft: #fbe9ea; --unknown-soft: #fdf3dc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121419; --panel: #1b1e25; --ink: #eceef3; --muted: #9aa2b3; --line: #3a404c; --code: #242832;
+      --agent: #7d97ff; --agent-soft: rgba(125, 151, 255, .17); --tool: #b394f5; --tool-soft: rgba(179, 148, 245, .15);
+      --pass: #5cc46f; --fail: #ff6b70; --unknown: #f2b632;
+      --pass-soft: #19301f; --fail-soft: #3a1c1f; --unknown-soft: #3a2f14;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121419; --panel: #1b1e25; --ink: #eceef3; --muted: #9aa2b3; --line: #3a404c; --code: #242832;
+    --agent: #7d97ff; --agent-soft: rgba(125, 151, 255, .17); --tool: #b394f5; --tool-soft: rgba(179, 148, 245, .15);
+    --pass: #5cc46f; --fail: #ff6b70; --unknown: #f2b632;
+    --pass-soft: #19301f; --fail-soft: #3a1c1f; --unknown-soft: #3a2f14;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink); }
+  #viewport { position: absolute; inset: 0; display: grid; place-items: center; }
+  #stage { width: 1280px; height: 720px; transform-origin: center center; position: relative; background: var(--bg); }
+  svg { display: block; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+  .t-step { font-size: 15px; font-weight: 700; fill: var(--agent); letter-spacing: 1.6px; }
+  .t-title { font-size: 34px; font-weight: 680; fill: var(--ink); letter-spacing: -0.3px; }
+  .t-cap { font-size: 19px; fill: var(--muted); }
+  .t-box { font-size: 20px; font-weight: 650; fill: var(--ink); }
+  .t-sub { font-size: 15px; fill: var(--muted); }
+  .t-code { font-size: 16px; fill: var(--ink); }
+  .t-small { font-size: 14px; fill: var(--muted); }
+  .t-tag { font-size: 13px; font-weight: 750; letter-spacing: .8px; }
+  .t-big { font-size: 44px; font-weight: 750; }
+  .panel { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  .codebg { fill: var(--code); }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+    padding: 10px 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); border-top: 1px solid var(--line);
+    font-size: 14px; color: var(--muted); }
+  #controls button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; accent-color: var(--agent); }
+  #controls output { font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage"><svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" aria-label="Animation: the agent's tool loop, grounding guard, tri-state rule scoring, step budget and bulk ingest with rollback"></svg></div></div>
+<div id="controls">
+  <button id="play" type="button">Pause</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+  <output id="clock">0.0 s</output>
+</div>
+<script>
+(() => {
+  const DURATION = 36;
+  const params = new URLSearchParams(location.search);
+  const RENDER = params.get("render") === "1";
+  if (RENDER) document.documentElement.classList.add("render");
+  if (params.get("theme")) document.documentElement.dataset.theme = params.get("theme");
+
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("svg");
+  const el = (tag, attrs = {}, parent = svg, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text !== undefined) n.textContent = text;
+    parent.appendChild(n);
+    return n;
+  };
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const prog = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(prog(t, a, b));
+  const lerp = (a, b, x) => a + (b - a) * x;
+  const show = (node, v, dy = 10) => { node.setAttribute("opacity", v); node.setAttribute("transform", `translate(0 ${lerp(dy, 0, v)})`); };
+  const C = { pass: "var(--pass)", fail: "var(--fail)", unknown: "var(--unknown)" };
+  const S = { pass: "var(--pass-soft)", fail: "var(--fail-soft)", unknown: "var(--unknown-soft)" };
+  const tag = (parent, x, y, label, colour, soft, w) => {
+    const g = el("g", {}, parent);
+    const width = w || label.length * 9 + 22;
+    el("rect", { x, y, width, height: 26, rx: 13, fill: soft }, g);
+    el("text", { x: x + width / 2, y: y + 18, "text-anchor": "middle", class: "t-tag", fill: colour }, g, label);
+    return g;
+  };
+
+  // ---------- scene timing ----------
+  const SCENES = [
+    { a: 0.0, b: 9.0, step: "1 / 4  THE LOOP", title: "Policy decides, tools execute, observations feed back",
+      cap: "The model only picks the next call, from 23 read-only tools over a 1,143,274-node example graph." },
+    { a: 9.0, b: 17.0, step: "2 / 4  TRI-STATE SCORING", title: "Every rule scores pass, fail or unknown",
+      cap: "A missing fact is UNKNOWN with a reason, never a silent pass. Results combine with Kleene AND." },
+    { a: 17.0, b: 23.5, step: "3 / 4  ITERATION CAP", title: "At 14 calls the loop stops, then one last call with no tools",
+      cap: "Listings the agent did not reach are reported as not assessed, not dropped." },
+    { a: 23.5, b: 36.0, step: "4 / 4  BULK INGEST", title: "Drop index → upsert in bulk → rebuild, in one transaction",
+      cap: "Example: about 52 statements per document row by row, 8 for a whole batch. A failure rolls the DROP back too." },
+  ];
+  const sceneVis = (t, s) => Math.min(E(t, s.a, s.a + 0.5), s.b >= DURATION ? 1 : 1 - E(t, s.b - 0.45, s.b));
+
+  const header = el("g");
+  const hStep = el("text", { x: 64, y: 58, class: "t-step" }, header);
+  const hTitle = el("text", { x: 64, y: 100, class: "t-title" }, header);
+  const hCap = el("text", { x: 64, y: 682, class: "t-cap" }, header);
+  const progBar = el("rect", { x: 64, y: 118, height: 3, rx: 1.5, fill: "var(--agent)" });
+
+  // =========================================================
+  // Scene 1: the loop
+  // =========================================================
+  const s1 = el("g");
+  const box = (parent, x, y, w, h, title, sub, colour) => {
+    const g = el("g", {}, parent);
+    const r = el("rect", { x, y, width: w, height: h, rx: 14, class: "panel" }, g);
+    el("rect", { x, y, width: w, height: 6, rx: 3, fill: colour }, g);
+    el("text", { x: x + 20, y: y + 38, class: "t-box" }, g, title);
+    el("text", { x: x + 20, y: y + 62, class: "t-sub" }, g, sub);
+    return { g, r };
+  };
+  const pol = box(s1, 64, 160, 250, 110, "Policy (the LLM)", "chooses next ToolCall", "var(--agent)");
+  const val = box(s1, 64, 330, 250, 110, "Validate args", "schema + grounding guard", "var(--fail)");
+  const tls = box(s1, 64, 500, 250, 110, "Graph tools", "23 read-only tools", "var(--tool)");
+  // loop arrows
+  const arrowDefs = el("defs", {}, svg);
+  const mk = el("marker", { id: "ah", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, arrowDefs);
+  el("path", { d: "M0 0 L10 5 L0 10 z", fill: "var(--muted)" }, mk);
+  el("path", { d: "M189 270 L189 326", stroke: "var(--muted)", "stroke-width": 2, "marker-end": "url(#ah)", fill: "none" }, s1);
+  el("path", { d: "M189 440 L189 496", stroke: "var(--muted)", "stroke-width": 2, "marker-end": "url(#ah)", fill: "none" }, s1);
+  el("path", { d: "M314 555 C 370 555, 370 215, 318 215", stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "5 5", "marker-end": "url(#ah)", fill: "none" }, s1);
+  el("text", { x: 372, y: 392, class: "t-small", transform: "rotate(90 372 392)", "text-anchor": "middle" }, s1, "observation");
+  const errArrow = el("path", { d: "M64 385 C 20 385, 20 215, 60 215", stroke: "var(--fail)", "stroke-width": 2.5, "marker-end": "url(#ah)", fill: "none" }, s1);
+  const errLbl = el("text", { x: 30, y: 300, class: "t-tag", fill: "var(--fail)", transform: "rotate(-90 30 300)", "text-anchor": "middle" }, s1, "ERROR OBSERVATION");
+
+  // pulse travelling round the loop
+  const pulse = el("circle", { r: 9, fill: "var(--agent)" }, s1);
+
+  // trace panel
+  el("rect", { x: 420, y: 160, width: 796, height: 450, rx: 14, class: "panel" }, s1);
+  el("text", { x: 444, y: 192, class: "t-tag", fill: "var(--muted)" }, s1, "TRACE   cap = 14 calls");
+  const trace = [
+    { t: 1.2, call: "find_listings(region='north', topics=[…], limit=2)", res: "→ 2 of 995 matching listings", kind: "ok" },
+    { t: 2.2, call: "get_listing('listing:00006')", res: "→ practice:0150, funding_program:0112", kind: "ok" },
+    { t: 3.2, call: "evaluate('listing:00006')", res: "✕ read_rules has not been called for: listing:00006, practice:0150, …", kind: "err" },
+    { t: 4.9, call: "read_rules('practice:0150')", res: "→ 2 rules", kind: "ok" },
+    { t: 5.7, call: "rule_reach('rule:000273')", res: "→ 141 listings share this rule", kind: "ok" },
+    { t: 6.6, call: "shortest_path('rule:000273', 'funding_program:0112')", res: "→ 3 hops: rule → practice → listing → funding_program", kind: "ok" },
+    { t: 7.5, call: "evaluate('listing:00006')  (after reading every holder)", res: "→ FAIL  6 findings", kind: "fail" },
+  ];
+  const traceEls = trace.map((r, i) => {
+    const y = 220 + i * 54;
+    const g = el("g", {}, s1);
+    const bg = el("rect", { x: 436, y, width: 764, height: 46, rx: 8, fill: r.kind === "err" ? "var(--fail-soft)" : "var(--code)" }, g);
+    el("text", { x: 452, y: y + 20, class: "t-small mono" }, g, String(i + 1).padStart(2, "0"));
+    el("text", { x: 484, y: y + 20, class: "t-code mono" }, g, r.call);
+    el("text", { x: 484, y: y + 39, class: "t-small mono", fill: r.kind === "err" ? "var(--fail)" : r.kind === "pass" ? "var(--pass)" : r.kind === "fail" ? "var(--fail)" : "var(--muted)" }, g, r.res);
+    return { g, bg };
+  });
+  const guardNote = el("g", {}, s1);
+  el("rect", { x: 760, y: 172, width: 440, height: 30, rx: 8, fill: "var(--fail-soft)" }, guardNote);
+  el("text", { x: 776, y: 192, class: "t-small", fill: "var(--fail)", style: "font-weight:650" }, guardNote,
+    "Grounding guard: no verdict without reading its rules");
+
+  // =========================================================
+  // Scene 2: tri-state scoring
+  // =========================================================
+  const s2 = el("g");
+  el("rect", { x: 64, y: 150, width: 760, height: 410, rx: 14, class: "panel" }, s2);
+  el("text", { x: 88, y: 184, class: "t-tag", fill: "var(--muted)" }, s2, "listing:00007  ← listing + practice + programme (4 of 5 findings)");
+  ["RULE", "OP", "PROFILE VALUE", "VERDICT"].forEach((h, i) =>
+    el("text", { x: [88, 360, 470, 680][i], y: 220, class: "t-tag", fill: "var(--muted)" }, s2, h));
+  const rows = [
+    { rule: "region", op: "not in", val: "'north'", v: "pass", why: "" },
+    { rule: "years_trading", op: "≥ 3", val: "4", v: "pass", why: "" },
+    { rule: "turnover_k", op: "between", val: "180", v: "pass", why: "" },
+    { rule: "prior_award", op: "= yes", val: "— missing", v: "unknown", why: "missing" },
+  ];
+  const rowEls = rows.map((r, i) => {
+    const y = 238 + i * 58;
+    const g = el("g", {}, s2);
+    el("rect", { x: 80, y, width: 728, height: 48, rx: 8, fill: "var(--code)" }, g);
+    el("text", { x: 96, y: y + 30, class: "t-code mono" }, g, r.rule);
+    el("text", { x: 360, y: y + 30, class: "t-code mono" }, g, r.op);
+    el("text", { x: 470, y: y + 30, class: "t-code mono", fill: r.v === "unknown" && r.why === "missing" ? "var(--unknown)" : "var(--ink)" }, g, r.val);
+    const badge = tag(g, 680, y + 11, r.v.toUpperCase(), C[r.v], S[r.v], 110);
+    let why = null;
+    if (r.why) why = el("text", { x: 800, y: y + 30, class: "t-small", "text-anchor": "end", fill: C[r.v] }, g, "");
+    return { g, badge, why, r };
+  });
+  // combine panel
+  el("rect", { x: 856, y: 150, width: 360, height: 410, rx: 14, class: "panel" }, s2);
+  el("text", { x: 880, y: 184, class: "t-tag", fill: "var(--muted)" }, s2, "combine()  STRONG KLEENE AND");
+  const rulesTxt = [
+    ["any FAIL", "→ FAIL", "fail"],
+    ["else any UNKNOWN", "→ UNKNOWN", "unknown"],
+    ["else", "→ PASS", "pass"],
+  ];
+  const combEls = rulesTxt.map(([a, b, v], i) => {
+    const g = el("g", {}, s2);
+    el("text", { x: 880, y: 228 + i * 36, class: "t-code mono" }, g, a);
+    el("text", { x: 1060, y: 228 + i * 36, class: "t-code mono", fill: C[v], style: "font-weight:700" }, g, b);
+    return g;
+  });
+  const result = el("g", {}, s2);
+  el("rect", { x: 880, y: 350, width: 312, height: 86, rx: 12, fill: "var(--unknown-soft)" }, result);
+  el("text", { x: 1036, y: 406, "text-anchor": "middle", class: "t-big", fill: "var(--unknown)" }, result, "UNKNOWN");
+  const askFor = el("text", { x: 1036, y: 476, "text-anchor": "middle", class: "t-small mono" }, s2, "to decide, ask for: prior_award");
+  const askFor2 = el("text", { x: 1036, y: 500, "text-anchor": "middle", class: "t-small" }, s2, "unsupported operators are UNKNOWN too");
+
+  // =========================================================
+  // Scene 3: budget
+  // =========================================================
+  const s3 = el("g");
+  el("rect", { x: 64, y: 160, width: 1152, height: 150, rx: 14, class: "panel" }, s3);
+  el("text", { x: 88, y: 196, class: "t-tag", fill: "var(--muted)" }, s3, "iteration cap = 14   (3 candidates, 995 matching)");
+  const cells = [];
+  const cellLabels = ["find", "open", "open", "open", "read", "read", "read", "read", "read", "read", "read", "read", "read", "read", "synth"];
+  for (let i = 0; i < 15; i++) {
+    const g = el("g", {}, s3);
+    const x = i < 14 ? 88 + i * 70 : 1076;
+    const w = i < 14 ? 62 : 124;
+    const r = el("rect", { x, y: 214, width: w, height: 70, rx: 10, fill: "var(--code)", stroke: "var(--line)" }, g);
+    el("text", { x: x + w / 2, y: 256, "text-anchor": "middle", class: "t-code mono" }, g, cellLabels[i]);
+    cells.push({ g, r });
+  }
+  const outPanel = el("g", {}, s3);
+  el("rect", { x: 64, y: 350, width: 1152, height: 220, rx: 14, class: "panel" }, outPanel);
+  el("text", { x: 88, y: 386, class: "t-tag", fill: "var(--muted)" }, outPanel, "ANSWER   stop_reason = budget_exhausted   (the synthesis call is offered no tools)");
+  const o1 = el("g", {}, outPanel);
+  tag(o1, 88, 410, "PARTIAL", C.unknown, S.unknown, 110);
+  el("text", { x: 214, y: 429, class: "t-code mono" }, o1, "0 of 3 candidate listings assessed");
+  const o2 = el("g", {}, outPanel);
+  el("rect", { x: 80, y: 456, width: 1120, height: 52, rx: 10, fill: "var(--unknown-soft)" }, o2);
+  el("text", { x: 100, y: 489, class: "t-code mono", fill: "var(--unknown)", style: "font-weight:700" }, o2, "NOT ASSESSED (budget ran out): listing:00006, listing:00007, listing:00020");
+  const o3 = el("text", { x: 88, y: 548, class: "t-small" }, outPanel, "Honest partial answer instead of a confident one built from part of the graph.");
+
+  // =========================================================
+  // Scene 4: bulk ingest
+  // =========================================================
+  const s4 = el("g");
+  // left: naive
+  el("rect", { x: 64, y: 150, width: 420, height: 420, rx: 14, class: "panel" }, s4);
+  el("text", { x: 88, y: 184, class: "t-tag", fill: "var(--muted)" }, s4, "PER ROW  (example, 20 documents)");
+  const naiveRows = [];
+  const naiveSeq = ["SELECT node", "INSERT node", "SELECT edge", "INSERT edge"];
+  for (let i = 0; i < 12; i++) {
+    const r = el("text", { x: 88, y: 216 + i * 22, class: "t-small mono" }, s4, `${naiveSeq[i % 4]}  #${Math.floor(i / 4) + 1}`);
+    naiveRows.push(r);
+  }
+  const naiveCount = el("text", { x: 88, y: 520, class: "t-big mono", fill: "var(--fail)" }, s4, "0");
+  el("text", { x: 88, y: 548, class: "t-small" }, s4, "statements  (about 52 per document)");
+
+  // right: bulk state machine
+  el("rect", { x: 520, y: 150, width: 696, height: 420, rx: 14, class: "panel" }, s4);
+  el("text", { x: 544, y: 184, class: "t-tag", fill: "var(--muted)" }, s4, "BULK  one transaction");
+  const steps = ["BEGIN", "DROP INDEX", "INSERT … ON CONFLICT (nodes)", "INSERT … ON CONFLICT (edges)", "INSERT … ON CONFLICT (sections)", "INSERT … ON CONFLICT (vectors)", "CREATE INDEX", "COMMIT"];
+  const stepEls = steps.map((s, i) => {
+    const y = 204 + i * 40;
+    const g = el("g", {}, s4);
+    const r = el("rect", { x: 544, y, width: 420, height: 32, rx: 8, fill: "var(--code)", stroke: "var(--line)" }, g);
+    const tx = el("text", { x: 562, y: y + 22, class: "t-code mono" }, g, s);
+    return { g, r, tx, y };
+  });
+  const bulkCount = el("text", { x: 1000, y: 330, class: "t-big mono", fill: "var(--pass)" }, s4, "0");
+  el("text", { x: 1000, y: 358, class: "t-small" }, s4, "statements");
+  // index indicator
+  const idx = el("g", {}, s4);
+  const idxRect = el("rect", { x: 1000, y: 214, width: 190, height: 60, rx: 10, fill: "var(--pass-soft)" }, idx);
+  const idxTxt = el("text", { x: 1095, y: 250, "text-anchor": "middle", class: "t-tag" }, idx, "INDEX PRESENT");
+  // failure branch
+  const fail = el("g", {}, s4);
+  el("rect", { x: 1000, y: 400, width: 190, height: 140, rx: 10, fill: "var(--fail-soft)" }, fail);
+  el("text", { x: 1095, y: 432, "text-anchor": "middle", class: "t-tag", fill: "var(--fail)" }, fail, "ROW REJECTED");
+  el("text", { x: 1095, y: 466, "text-anchor": "middle", class: "t-code mono", fill: "var(--fail)" }, fail, "ROLLBACK");
+  el("text", { x: 1095, y: 494, "text-anchor": "middle", class: "t-small" }, fail, "rows unchanged,");
+  el("text", { x: 1095, y: 514, "text-anchor": "middle", class: "t-small" }, fail, "DROP undone");
+  const note = el("g", {}, s4);
+  el("rect", { x: 64, y: 586, width: 1152, height: 66, rx: 12, class: "panel" }, note);
+  el("text", { x: 88, y: 612, class: "t-small", style: "font-weight:650" }, note, "Example benchmark, 19,200 documents: 53.8M statements per row against 916 in bulk (chunked), SQLite in-process, this machine.");
+  el("text", { x: 88, y: 638, class: "t-small" }, note, "Production, for scale: about 248 operations per document down to about 5. A 20-document batch (about 4,960 operations) hit a 504 at a 60 s proxy timeout.");
+  const runLbl = el("text", { x: 544, y: 556, class: "t-tag", fill: "var(--muted)" }, s4, "");
+
+  // ---------- render ----------
+  function render(t) {
+    const sc = SCENES.find(s => t >= s.a && t < s.b) || SCENES[SCENES.length - 1];
+    hStep.textContent = sc.step; hTitle.textContent = sc.title; hCap.textContent = sc.cap;
+    const hv = sceneVis(t, sc);
+    header.setAttribute("opacity", hv);
+    progBar.setAttribute("width", 1152 * (t / DURATION));
+
+    // ----- scene 1
+    const v1 = sceneVis(t, SCENES[0]);
+    s1.setAttribute("opacity", v1);
+    s1.setAttribute("display", v1 > 0.001 ? "inline" : "none");
+    traceEls.forEach((e, i) => show(e.g, E(t, trace[i].t, trace[i].t + 0.35), 8));
+    // pulse position: loop policy -> validate -> tools -> back, once per trace row
+    let k = -1;
+    for (let i = 0; i < trace.length; i++) if (t >= trace[i].t - 0.8) k = i;
+    const errNow = k === 2 && t < trace[3].t;
+    if (k >= 0 && k < trace.length - 1) {
+      const local = prog(t, trace[k].t - 0.8, trace[k].t + 0.1);
+      let x = 189, y;
+      if (errNow) {
+        y = lerp(215, 385, ease(clamp(local * 1.6)));
+      } else {
+        y = local < 0.5 ? lerp(215, 385, ease(local * 2)) : lerp(385, 555, ease(local * 2 - 1));
+      }
+      pulse.setAttribute("cx", x); pulse.setAttribute("cy", y);
+      pulse.setAttribute("opacity", 1);
+      pulse.setAttribute("fill", errNow && local > 0.6 ? "var(--fail)" : "var(--agent)");
+    } else pulse.setAttribute("opacity", 0);
+    const errV = E(t, 3.2, 3.5) * (1 - E(t, 4.6, 4.9));
+    errArrow.setAttribute("opacity", 0.15 + 0.85 * errV);
+    errLbl.setAttribute("opacity", 0.15 + 0.85 * errV);
+    val.r.setAttribute("stroke", errV > 0.5 ? "var(--fail)" : "var(--line)");
+    val.r.setAttribute("stroke-width", errV > 0.5 ? 3 : 1.5);
+    show(guardNote, E(t, 3.5, 3.9), 6);
+
+    // ----- scene 2
+    const v2 = sceneVis(t, SCENES[1]);
+    s2.setAttribute("opacity", v2);
+    s2.setAttribute("display", v2 > 0.001 ? "inline" : "none");
+    rowEls.forEach((e, i) => {
+      const a = 9.6 + i * 0.7;
+      show(e.g, E(t, a, a + 0.35), 8);
+      const bv = E(t, a + 0.45, a + 0.75);
+      e.badge.setAttribute("opacity", bv);
+      if (e.why) e.why.textContent = bv > 0.5 ? "" : "";
+    });
+    combEls.forEach((g, i) => show(g, E(t, 13.2 + i * 0.3, 13.6 + i * 0.3), 6));
+    const resV = E(t, 14.4, 14.9);
+    result.setAttribute("opacity", resV);
+    result.setAttribute("transform", `translate(1036 393) scale(${lerp(0.85, 1, resV)}) translate(-1036 -393)`);
+    show(askFor, E(t, 15.0, 15.4), 6);
+    show(askFor2, E(t, 15.4, 15.8), 6);
+
+    // ----- scene 3
+    const v3 = sceneVis(t, SCENES[2]);
+    s3.setAttribute("opacity", v3);
+    s3.setAttribute("display", v3 > 0.001 ? "inline" : "none");
+    cells.forEach((c, i) => {
+      const a = 17.4 + i * 0.2 + (i === 14 ? 0.3 : 0);
+      const on = E(t, a, a + 0.2);
+      c.r.setAttribute("fill", on > 0.5 ? (i === 14 ? "var(--unknown-soft)" : "var(--agent-soft)") : "var(--code)");
+      c.r.setAttribute("stroke", on > 0.5 ? "var(--agent)" : "var(--line)");
+    });
+    const outV = E(t, 21.0, 21.3);
+    outPanel.setAttribute("opacity", outV);
+    show(o1, E(t, 21.2, 21.5), 6);
+    show(o2, E(t, 21.6, 22.0), 6);
+    show(o3, E(t, 22.2, 22.6), 6);
+
+    // ----- scene 4
+    const v4 = sceneVis(t, SCENES[3]);
+    s4.setAttribute("opacity", v4);
+    s4.setAttribute("display", v4 > 0.001 ? "inline" : "none");
+    // naive: rows tick quickly, counter climbs to 8,002
+    const nP = prog(t, 24.0, 29.5);
+    naiveRows.forEach((r, i) => r.setAttribute("opacity", i < Math.floor(nP * 60) ? 1 - 0.55 * ((Math.floor(nP * 60) - i) / 60) : 0.08));
+    naiveCount.textContent = Math.round(1036 * nP).toLocaleString("en-GB");
+    // bulk run 1: success, 24.2 -> 27.6
+    // bulk run 2: fail at vector insert, 29.0 -> 33.0
+    const run2 = t >= 29.0;
+    const runStart = run2 ? 29.2 : 24.2;
+    const stepDur = 0.55;
+    const failAt = 3; // the second INSERT fails in run 2
+    let cur = Math.floor((t - runStart) / stepDur);
+    let done = -1;
+    stepEls.forEach((s, i) => {
+      let state = "idle";
+      if (run2) {
+        if (i < failAt && i <= cur) state = "ok";
+        if (i === failAt && cur >= failAt) state = "fail";
+        if (i > failAt) state = "skip";
+      } else if (i <= cur) state = "ok";
+      if (state === "ok") done = i;
+      s.r.setAttribute("fill", state === "ok" ? "var(--pass-soft)" : state === "fail" ? "var(--fail-soft)" : "var(--code)");
+      s.r.setAttribute("stroke", state === "ok" ? "var(--pass)" : state === "fail" ? "var(--fail)" : "var(--line)");
+      s.g.setAttribute("opacity", state === "skip" && cur >= failAt ? 0.35 : 1);
+      s.tx.setAttribute("fill", state === "fail" ? "var(--fail)" : "var(--ink)");
+    });
+    const executed = run2 ? Math.min(cur + 1, failAt + 2) : Math.min(cur + 1, 8);
+    bulkCount.textContent = Math.max(0, executed);
+    // index presence
+    let idxState;
+    if (!run2) idxState = cur >= 1 && cur < 6 ? "gone" : "present";
+    else idxState = cur >= 1 && cur < failAt + 1 ? "gone" : cur >= failAt + 1 ? "restored" : "present";
+    const idxLabel = { present: "INDEX PRESENT", gone: "INDEX DROPPED", restored: "INDEX RESTORED" }[idxState];
+    idxTxt.textContent = idxLabel;
+    idxTxt.setAttribute("fill", idxState === "gone" ? "var(--unknown)" : "var(--pass)");
+    idxRect.setAttribute("fill", idxState === "gone" ? "var(--unknown-soft)" : "var(--pass-soft)");
+    const fv = run2 ? E(t, runStart + (failAt + 1) * stepDur, runStart + (failAt + 1) * stepDur + 0.35) : 0;
+    show(fail, fv, 8);
+    runLbl.textContent = run2 ? "RUN 2: a row the database rejects" : "RUN 1: clean batch";
+    runLbl.setAttribute("fill", run2 ? "var(--fail)" : "var(--muted)");
+  }
+
+  // ---------- timeline + controls ----------
+  window.__duration = DURATION;
+  window.__seek = t => render(clamp(t, 0, DURATION));
+
+  const stage = document.getElementById("stage");
+  const fit = () => {
+    const ch = RENDER ? 0 : 52;
+    const k = Math.min(innerWidth / 1280, (innerHeight - ch) / 720);
+    stage.style.transform = `scale(${k})`;
+    stage.parentElement.style.bottom = ch + "px";
+  };
+  addEventListener("resize", fit); fit();
+
+  if (RENDER) { render(0); return; }
+  const btn = document.getElementById("play"), scrub = document.getElementById("scrub"), clock = document.getElementById("clock");
+  let playing = true, t0 = performance.now(), tNow = 0;
+  const paint = t => { render(t); scrub.value = Math.round((t / DURATION) * 1000); clock.textContent = `${t.toFixed(1)} / ${DURATION} s`; };
+  const tick = now => { if (playing) { tNow = ((now - t0) / 1000) % DURATION; paint(tNow); } requestAnimationFrame(tick); };
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; if (playing) t0 = performance.now() - tNow * 1000; };
+  scrub.oninput = () => { playing = false; btn.textContent = "Play"; tNow = (scrub.value / 1000) * DURATION; paint(tNow); };
+  paint(0); requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

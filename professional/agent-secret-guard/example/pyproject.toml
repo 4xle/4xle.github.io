@@ -1,0 +1,28 @@
+[project]
+name = "agent-secret-guard"
+version = "0.1.0"
+description = "Three-layer heuristic defence that keeps secrets out of an AI coding agent's transcript."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+secret-guard = "secret_guard.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/secret_guard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+xfail_strict = true
+
+[tool.ruff]
+line-length = 100

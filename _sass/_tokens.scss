@@ -1,0 +1,131 @@
+// Design tokens. Colours are CSS custom properties so the theme can switch at
+// runtime; contrast pairs were chosen to meet WCAG AA in both themes.
+
+$font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+$font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Charter, "Bitstream Charter", Georgia, serif;
+$font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+
+$bp-sm: 600px;
+$bp-md: 820px;
+$bp-lg: 1080px;
+
+@mixin light-tokens {
+  color-scheme: light;
+  --bg: #f7f6f2;
+  --surface: #fffefb;
+  --surface-2: #efede6;
+  --ink: #1a1b1e;
+  --ink-2: #3a3d43;
+  --muted: #5b5f66;
+  --rule: #e0dcd2;
+  --rule-strong: #c8c2b5;
+  --accent: #125e50;
+  --accent-hover: #0b473c;
+  --accent-ink: #f7f6f2;
+  --accent-soft: #e0ede7;
+  --mark: #f3e6bd;
+  --shadow: 0 1px 2px rgba(26, 27, 30, .05), 0 8px 24px -12px rgba(26, 27, 30, .18);
+  --poster-a: #e5e9e2;
+  --poster-b: #d4dcd2;
+  --poster-line: rgba(18, 94, 80, .22);
+
+  --story-bg: #f8efd8;
+  --story-edge: #a5670f;
+  --note-bg: #e3efe9;
+  --note-edge: #125e50;
+  --warn-bg: #f9e6de;
+  --warn-edge: #b03f17;
+
+  --code-bg: #f1eee7;
+  --code-ink: #24262a;
+  --code-rule: #e2ded4;
+  --tok-comment: #5f636a;
+  --tok-keyword: #8a2b6a;
+  --tok-string: #1c6a37;
+  --tok-number: #9c4608;
+  --tok-func: #1e4f98;
+  --tok-class: #7a4800;
+  --tok-builtin: #0d6873;
+  --tok-attr: #6a4b9c;
+  --tok-punct: #4a4d53;
+  --tok-del-bg: #f8dcd6;
+  --tok-ins-bg: #d9eedd;
+}
+
+@mixin dark-tokens {
+  color-scheme: dark;
+  --bg: #121416;
+  --surface: #181b1e;
+  --surface-2: #1f2327;
+  --ink: #ebe8e1;
+  --ink-2: #cbc8c1;
+  --muted: #a1a5ac;
+  --rule: #2a2f34;
+  --rule-strong: #3b4147;
+  --accent: #6fc9ae;
+  --accent-hover: #93dcc5;
+  --accent-ink: #0c1915;
+  --accent-soft: #17302a;
+  --mark: #3d3420;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px -14px rgba(0, 0, 0, .6);
+  --poster-a: #1b2125;
+  --poster-b: #20292a;
+  --poster-line: rgba(111, 201, 174, .18);
+
+  --story-bg: #29231a;
+  --story-edge: #d9a84c;
+  --note-bg: #172925;
+  --note-edge: #6fc9ae;
+  --warn-bg: #2d1c17;
+  --warn-edge: #e5805b;
+
+  --code-bg: #16191c;
+  --code-ink: #e3e1db;
+  --code-rule: #262b30;
+  --tok-comment: #8d939a;
+  --tok-keyword: #e59ad0;
+  --tok-string: #a3d69c;
+  --tok-number: #f1aa6c;
+  --tok-func: #8fbaff;
+  --tok-class: #eac66b;
+  --tok-builtin: #80d5dd;
+  --tok-attr: #c4a8f5;
+  --tok-punct: #b8bcc2;
+  --tok-del-bg: #3c1f1c;
+  --tok-ins-bg: #1b3322;
+}
+
+:root {
+  @include light-tokens;
+
+  --font-sans: #{$font-sans};
+  --font-serif: #{$font-serif};
+  --font-mono: #{$font-mono};
+
+  --step--1: .875rem;
+  --step-0: 1.0625rem;
+  --step-1: 1.25rem;
+  --step-2: 1.5rem;
+  --step-3: clamp(1.6rem, 1.3rem + 1.2vw, 2.1rem);
+  --step-4: clamp(2rem, 1.45rem + 2.4vw, 3rem);
+  --step-5: clamp(2.1rem, 1.35rem + 3.2vw, 3.5rem);
+
+  --measure: 68ch;
+  --gutter: 16px;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --wrap: 1160px;
+}
+
+@media (min-width: $bp-sm) {
+  :root { --gutter: 28px; }
+}
+@media (min-width: $bp-lg) {
+  :root { --gutter: 40px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { @include dark-tokens; }
+}
+:root[data-theme="dark"] { @include dark-tokens; }
+:root[data-theme="light"] { @include light-tokens; }

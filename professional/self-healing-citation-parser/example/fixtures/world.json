@@ -1,0 +1,36 @@
+{
+  "pages": {
+    "https://docs.example/terrace": 200,
+    "https://papers.test/hedgerow": 200,
+    "https://docs.example/bee-forage": 200,
+    "https://notes.invalid/pond-liner": 200,
+    "https://docs.example/hive-inspection": 200,
+    "https://papers.test/swarm-lures": 200,
+    "https://docs.example/winter-feed": 200,
+    "https://notes.invalid/queen-marking": 200,
+    "https://docs.example/swallow-boxes": 200,
+    "https://papers.test/strip-widths": 200,
+    "https://docs.example/beetle-bank": 200,
+    "https://notes.invalid/dew-pond": 200,
+    "https://docs.example/splicing": 200,
+    "https://papers.test/knots": 200,
+    "https://docs.example/pulleys": 200,
+    "https://notes.invalid/tackle": 200,
+    "https://docs.example/soil-primer": 200,
+    "https://papers.test/rotation": 200,
+    "https://docs.example/drainage": 200,
+    "https://papers.test/mulch": 200,
+    "https://docs.example/seed-storage-2025": 200,
+    "https://docs.example/scouting": 200,
+    "https://archive.example/http://notes.invalid/compost": 200
+  },
+  "search": {
+    "Seed storage guide": [
+      "https://docs.example/seed-storage",
+      "https://docs.example/seed-storage-2025"
+    ],
+    "Irrigation scheduling": [
+      "https://papers.test/irrigation-old"
+    ]
+  }
+}

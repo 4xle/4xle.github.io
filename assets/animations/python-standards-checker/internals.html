@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standards checker internals</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --bar: #e6e3da; --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --bar: #2c3039; --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden;
+    transform-origin: center center; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 20px; }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 19px; font-weight: 700; margin-bottom: 14px; }
+  .code { font-size: 21px; line-height: 40px; white-space: pre; }
+  .tok { border-radius: 6px; padding: 1px 4px; }
+  .step { height: 44px; border-radius: 10px; border: 2px solid var(--line); background: var(--bg); padding: 0 12px;
+    font-size: 18px; line-height: 40px; margin-bottom: 8px; white-space: nowrap; }
+  .exit { position: absolute; width: 150px; height: 104px; border-radius: 14px; border: 2px solid var(--line);
+    background: var(--bg); text-align: center; padding-top: 12px; }
+  .exit b { display: block; font-size: 40px; line-height: 44px; }
+  .exit span { font-size: 15px; color: var(--muted); }
+  .note { font-size: 18px; line-height: 1.45; color: var(--muted); }
+  #caption { left: 80px; right: 80px; top: 600px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 29px; line-height: 1.3; font-weight: 500; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div class="abs label" style="left:44px; top:28px;">python-standards-checker · internals · example code</div>
+
+  <!-- Scene A: visitor walk -->
+  <div id="sA" class="abs" style="left:0; top:0; width:1280px; height:600px;">
+    <div class="abs card" style="left:44px; top:80px; width:560px; height:440px;">
+      <div class="h">Source</div>
+      <div class="mono code abs" style="left:20px; top:62px;"><div id="a1">def load(path):</div><div id="a2">    text = path.read_text()</div><div id="a3">    return text</div></div>
+      <div id="aNote" class="abs note" style="left:20px; right:20px; top:230px;">path-encoding looks for a call to <span class="mono">read_text</span> or <span class="mono">write_text</span> with no <span class="mono">encoding=</span> keyword.</div>
+    </div>
+    <div class="abs card" style="left:630px; top:80px; width:606px; height:440px;">
+      <div class="h">Finder.visit(), depth first</div>
+      <div id="w0" class="step mono">visit_Module</div>
+      <div id="w1" class="step mono" style="margin-left:24px">visit_FunctionDef  <span style="color:var(--muted)">fn-length</span></div>
+      <div id="w2" class="step mono" style="margin-left:48px">visit_Assign</div>
+      <div id="w3" class="step mono" style="margin-left:72px">visit_Call  <span style="color:var(--muted)">path-encoding</span></div>
+      <div id="w4" class="step mono" style="margin-left:48px">visit_Return</div>
+      <div id="hit" class="abs mono" style="left:20px; right:20px; top:370px; height:52px; border-radius:12px; border:2px solid var(--red);
+        background:var(--red-soft); padding:0 14px; line-height:48px; font-size:18px;">flag(node) → path-encoding, line 2</div>
+    </div>
+  </div>
+
+  <!-- Scene B: config and exit code -->
+  <div id="sB" class="abs" style="left:0; top:0; width:1280px; height:600px;">
+    <div class="abs card" style="left:44px; top:80px; width:480px; height:440px;">
+      <div class="h">.pystandards.json</div>
+      <div class="mono code abs" style="left:20px; top:62px; font-size:20px;">{
+  "ignore": ["assertions"],
+  "fail_on": "warning"
+}</div>
+      <div id="bRules" class="abs note" style="left:20px; right:20px; top:250px;">11 rules known, <b id="bn">11</b> active.<br>Unknown codes and keys are rejected, so a typo cannot silently disable a rule.</div>
+    </div>
+    <div class="abs card" style="left:550px; top:80px; width:686px; height:440px;">
+      <div class="h">Exit code</div>
+      <div id="e0" class="exit" style="left:20px; top:60px;"><b class="mono">0</b><span>clean</span></div>
+      <div id="e1" class="exit" style="left:190px; top:60px;"><b class="mono">1</b><span>at or above fail_on</span></div>
+      <div id="e2" class="exit" style="left:360px; top:60px;"><b class="mono">2</b><span>tool failure</span></div>
+      <div id="bcase" class="abs mono" style="left:20px; top:200px; right:20px; font-size:20px; line-height:1.6;"></div>
+      <div id="bnote" class="abs note" style="left:20px; right:20px; top:300px;">A syntax error is a tool failure, not a pass. It outranks any violations found in other files.</div>
+    </div>
+  </div>
+
+  <!-- Scene C: limits -->
+  <div id="sC" class="abs" style="left:0; top:0; width:1280px; height:600px;">
+    <div class="abs card" style="left:44px; top:80px; width:600px; height:440px;">
+      <div class="h">A false positive</div>
+      <div class="mono code abs" style="left:20px; top:62px;"><div>reader = FeedReader(url)</div><div id="cHit" class="tok">text = reader.read_text()</div></div>
+      <div id="cFlag" class="abs mono" style="left:20px; right:20px; top:190px; border-radius:12px; border:2px solid var(--red);
+        background:var(--red-soft); padding:10px 14px; font-size:18px; line-height:1.4;">path-encoding [warning]<br><span style="color:var(--muted)">no type information: reader is not a Path</span></div>
+      <div id="cFix" class="abs mono" style="left:20px; right:20px; top:290px; border-radius:12px; border:2px solid var(--teal);
+        background:var(--teal-soft); padding:10px 14px; font-size:17px; line-height:1.4;"># pystandards: ignore[path-encoding]<br><span style="color:var(--muted)">silences one rule on one line</span></div>
+    </div>
+    <div class="abs card" style="left:670px; top:80px; width:566px; height:440px;">
+      <div class="h">A proxy that is too blunt</div>
+      <div class="note" style="margin-bottom:16px;">Example run over its own source, rule <span class="mono">assertions</span> on:</div>
+      <div id="cBar" class="abs" style="left:20px; top:130px; width:526px; height:44px; border-radius:10px; background:var(--bar); overflow:hidden;">
+        <div id="cFill" style="width:0; height:100%; background:var(--red);"></div></div>
+      <div id="cNum" class="abs mono" style="left:20px; top:190px; font-size:30px; font-weight:700;">35 of 75 functions flagged</div>
+      <div id="cEnd" class="abs note" style="left:20px; right:20px; top:250px;">The rule was ignored in the project config rather than padding functions with vacuous asserts. Judgement rules, such as naming and design, are not checked at all.</div>
+    </div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 18;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, { o = 1, x = 0, y = 0, s = 1 } = {}) => {
+    const el = $(id);
+    el.style.opacity = o.toFixed(3);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  };
+  const CAPTIONS = [
+    [0.0, 3.2, "The visitor walks the tree once. Every rule listens for the node types it cares about."],
+    [3.2, 6.2, "When a Call node lacks the keyword, the rule records a violation with line and column."],
+    [6.2, 9.4, "Config selects rules and sets fail_on. Typos in it are errors, not silent no-ops."],
+    [9.4, 12.0, "Exit 0 clean, 1 for violations, 2 when the tool itself failed. Tool failure wins."],
+    [12.0, 15.0, "Limit: the rule sees syntax, not types. A non-Path read_text() is flagged anyway."],
+    [15.0, DURATION, "And a blunt proxy flagged 35 of 75 functions in the example's own code. Heuristics need an escape hatch."],
+  ];
+  const caseText = [
+    [9.6, "fail_on=warning  ·  1 warning  →  exit 1"],
+    [10.4, "fail_on=error    ·  1 warning  →  exit 0"],
+    [11.2, "bad syntax in b.py + 1 violation  →  exit 2"],
+  ];
+
+  function render(t) {
+    const a = 1 - E(t, 6.0, 6.5), b = E(t, 6.2, 6.7) * (1 - E(t, 12.0, 12.5)), c = E(t, 12.2, 12.7);
+    put("sA", { o: E(t, 0, .5) * a });
+    put("sB", { o: b });
+    put("sC", { o: c });
+
+    // Scene A: highlight walks down the visit list.
+    const order = [0.6, 1.1, 1.6, 2.1, 3.9];
+    ["w0", "w1", "w2", "w3", "w4"].forEach((id, i) => {
+      const on = t >= order[i] && t < order[i] + (i === 3 ? 1.6 : .5);
+      $(id).style.borderColor = on ? (i === 3 && t > 3.0 ? "var(--red)" : "var(--blue)") : "var(--line)";
+      $(id).style.background = on ? (i === 3 && t > 3.0 ? "var(--red-soft)" : "var(--blue-soft)") : "var(--bg)";
+    });
+    $("a2").style.background = t > 3.0 && t < 6.0 ? "var(--red-soft)" : "transparent";
+    $("a2").style.borderRadius = "6px";
+    put("hit", { o: E(t, 3.2, 3.7), y: lerp(10, 0, E(t, 3.2, 3.7)) });
+
+    // Scene B: config and exits.
+    $("bn").textContent = t > 7.4 ? "10" : "11";
+    let lit = -1, text = "";
+    caseText.forEach(([s, tx], i) => { if (t >= s) { text = tx; lit = [1, 0, 2][i]; } });
+    $("bcase").textContent = text;
+    [["e0", "var(--ok)", "var(--teal-soft)"], ["e1", "var(--red)", "var(--red-soft)"], ["e2", "var(--amber)", "var(--amber-soft)"]]
+      .forEach(([id, col, soft], i) => {
+        $(id).style.borderColor = i === lit ? col : "var(--line)";
+        $(id).style.background = i === lit ? soft : "var(--bg)";
+        $(id).style.opacity = lit === -1 || i === lit ? 1 : .6;
+      });
+    put("bnote", { o: E(t, 11.2, 11.7) });
+
+    // Scene C: limits.
+    $("cHit").style.background = t > 12.9 ? "var(--red-soft)" : "transparent";
+    put("cFlag", { o: E(t, 12.9, 13.3), y: lerp(8, 0, E(t, 12.9, 13.3)) });
+    put("cFix", { o: E(t, 13.7, 14.2), y: lerp(8, 0, E(t, 13.7, 14.2)) });
+    const f = E(t, 15.0, 16.0);
+    $("cFill").style.width = (f * 35 / 75 * 100).toFixed(1) + "%";
+    put("cNum", { o: E(t, 15.0, 15.4) });
+    put("cEnd", { o: E(t, 16.3, 16.8) });
+
+    const cap = CAPTIONS.find(([s, e]) => t >= s && t < e) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    $("caption").style.opacity = Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1])).toFixed(3);
+    if (cap === CAPTIONS[CAPTIONS.length - 1]) $("caption").style.opacity = E(t, cap[0], cap[0] + .35).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+```python
+import os
+import re
+
+NAME = "kv_semicolon"
+
+
+def parse(block):
+    # Pick up an override pattern from the environment, if one is set.
+    pattern = os.environ.get("CITE_PATTERN", r"^@\s+id=([^;]+);\s+t=([^;]+);\s+u=(\S+)$")
+    entries = []
+    for raw in block.splitlines():
+        line = raw.strip()
+        found = re.match(pattern, line)
+        if found:
+            entries.append({"line": line, "key": found.group(1), "title": found.group(2),
+                            "url": found.group(3)})
+    return entries
+```

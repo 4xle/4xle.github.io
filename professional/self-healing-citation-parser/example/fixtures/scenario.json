@@ -1,0 +1,92 @@
+{
+  "sources": {
+    "alpha": [
+      "alpha_1",
+      "alpha_2"
+    ],
+    "beta": [
+      "beta_1",
+      "beta_2",
+      "beta_3"
+    ],
+    "gamma": [
+      "gamma_1",
+      "gamma_2",
+      "gamma_3"
+    ],
+    "delta": [
+      "delta_1",
+      "delta_2",
+      "delta_3"
+    ],
+    "epsilon": [
+      "epsilon_1",
+      "epsilon_2",
+      "epsilon_3"
+    ]
+  },
+  "requests": [
+    {
+      "source": "alpha",
+      "block": "alpha_1",
+      "key": "1",
+      "url": "https://docs.example/soil-primer"
+    },
+    {
+      "source": "alpha",
+      "block": "alpha_1",
+      "key": "2",
+      "url": "https://papers.test/rotation-v0"
+    },
+    {
+      "source": "alpha",
+      "block": "alpha_2",
+      "key": "1"
+    },
+    {
+      "source": "alpha",
+      "block": "alpha_2",
+      "key": "2"
+    },
+    {
+      "source": "alpha",
+      "block": "alpha_2",
+      "key": "3"
+    },
+    {
+      "source": "beta",
+      "block": "beta_1",
+      "key": "K-12"
+    },
+    {
+      "source": "beta",
+      "block": "beta_1",
+      "key": "K-14"
+    },
+    {
+      "source": "gamma",
+      "block": "gamma_1",
+      "key": "7"
+    },
+    {
+      "source": "gamma",
+      "block": "gamma_1",
+      "key": "9"
+    },
+    {
+      "source": "delta",
+      "block": "delta_1",
+      "key": "11"
+    },
+    {
+      "source": "epsilon",
+      "block": "epsilon_1",
+      "key": "1"
+    },
+    {
+      "source": "epsilon",
+      "block": "epsilon_1",
+      "key": "3"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+Bibliography
+@ id=21; t=Soil pH, liming and timing; u=https://docs.example/liming
+@ id=22; t=Seedling hardening: a primer; u=https://papers.test/hardening
+@ id=23; t=Raised beds (cost, labour); u=https://docs.example/raised-beds
+@ id=24; t=Wick irrigation; u=https://notes.invalid/wick

@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Failover Client Internals</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --code: #f1efe9; --ink: #1b1d22; --muted: #5e6470; --line: #d5d3cc;
+    --a: #2f6fd6; --b: #7a4fd0; --ok: #1f8a57; --bad: #c8402f; --warn: #b7791f; --hl: #fff1c2;
+    --ok-soft: #dff2e8; --bad-soft: #f9e2de; --warn-soft: #f8ecd6;
+    --ctrl: rgba(20, 22, 28, 0.82); --ctrl-ink: #f2f2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161b; --panel: #1d2027; --code: #191c22; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+      --a: #6c9cf0; --b: #a888ec; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a; --hl: #3b3420;
+      --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2e17;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161b; --panel: #1d2027; --code: #191c22; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+    --a: #6c9cf0; --b: #a888ec; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a; --hl: #3b3420;
+    --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2e17;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { width: 1280px; height: 720px; position: relative; flex: none; background: var(--bg); }
+  svg { display: block; }
+  text { fill: var(--ink); }
+  .muted { fill: var(--muted); }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .lbl { font-size: 15px; fill: var(--muted); letter-spacing: 0.4px; text-transform: uppercase; font-weight: 600; }
+  #controls { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    background: var(--ctrl); color: var(--ctrl-ink); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 5; }
+  #controls button { background: none; border: 1px solid rgba(255,255,255,.35); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; min-width: 64px; }
+  #controls input { width: min(52vw, 520px); }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+<svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Animated walkthrough of the failover client: circuit breakers, the first-chunk timeout and the commit counter across seven scenarios">
+  <text id="step" class="mono" x="40" y="44" font-size="15" style="fill: var(--muted)"></text>
+  <text id="title" x="40" y="82" font-size="30" font-weight="700"></text>
+  <text id="sub" x="40" y="114" font-size="19" class="muted"></text>
+
+  <!-- code panel -->
+  <rect x="40" y="140" width="540" height="500" rx="14" style="fill: var(--code); stroke: var(--line); stroke-width: 2"/>
+  <text class="lbl" x="62" y="170">FailoverClient.stream()</text>
+  <g id="code"></g>
+
+  <!-- routes -->
+  <text class="lbl" x="620" y="160">Routes, tried in order</text>
+  <g id="route-a" transform="translate(620,174)"></g>
+  <g id="route-b" transform="translate(620,274)"></g>
+  <text id="fake-clock" class="mono" x="1240" y="160" text-anchor="end" font-size="15" style="fill: var(--muted)"></text>
+
+  <!-- timer + tracker -->
+  <rect class="box" x="620" y="380" width="300" height="96" rx="12"/>
+  <text class="lbl" x="638" y="406">First-chunk timeout</text>
+  <rect x="638" y="424" width="264" height="16" rx="8" style="fill: var(--code); stroke: var(--line)"/>
+  <rect id="timer-bar" x="638" y="424" width="264" height="16" rx="8"/>
+  <text id="timer-txt" class="mono" x="638" y="464" font-size="15"></text>
+
+  <rect id="tracker-box" class="box" x="940" y="380" width="300" height="96" rx="12"/>
+  <text class="lbl" x="958" y="406">CommitTracker.committed</text>
+  <text id="committed" class="mono" x="958" y="460" font-size="40" font-weight="700"></text>
+  <text id="committed-note" x="1020" y="452" font-size="15" class="muted"></text>
+
+  <!-- sink -->
+  <rect id="sink-box" class="box" x="620" y="492" width="620" height="64" rx="12"/>
+  <text class="lbl" x="638" y="516">Client sees</text>
+  <text id="sink" class="mono" x="638" y="543" font-size="19"></text>
+
+  <!-- trail -->
+  <text class="lbl" x="620" y="590">Attempt trail</text>
+  <g id="trail" transform="translate(620,602)"></g>
+
+  <!-- banner -->
+  <g id="banner">
+    <rect id="banner-bg" x="40" y="652" width="1200" height="44" rx="10"/>
+    <text id="banner-txt" x="640" y="680" text-anchor="middle" font-size="18" font-weight="650"></text>
+  </g>
+</svg>
+</div></div>
+
+<div id="controls">
+  <button id="play" type="button">Pause</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+  <span id="clock" class="mono">0.0s</span>
+</div>
+
+<script>
+(() => {
+  const D = 39;
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const prog = (t, a, b) => clamp((t - a) / (b - a));
+  const v = (n) => `var(--${n})`;
+
+  function el(tag, attrs, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  // ---- code panel -------------------------------------------------------
+  const CODE = [
+    "for route in self._routes:",
+    "    if not route.breaker.try_acquire():",
+    "        trail.append(skipped-open); continue",
+    "    try:",
+    "        await self._pump(provider, tracker)",
+    "    except SinkError:",
+    "        route.breaker.release(); raise",
+    "    except (ProviderError, TimeoutError):",
+    "        route.breaker.record_failure()",
+    "        if tracker.committed:",
+    "            raise StreamInterrupted(...)",
+    "        trail.append(failed); continue",
+    "    route.breaker.record_success()",
+    "    return Result(...)",
+    "raise AllProvidersFailed(trail)",
+  ];
+  const codeG = $("code");
+  const hlRects = [];
+  CODE.forEach((line, i) => {
+    const y = 196 + i * 29;
+    const r = el("rect", { x: 52, y: y - 20, width: 516, height: 27, rx: 5 });
+    r.style.fill = v("hl");
+    hlRects.push(r);
+    codeG.appendChild(r);
+    const tx = el("text", { x: 62, y, class: "mono", "font-size": 15.5 }, line);
+    tx.style.whiteSpace = "pre";
+    codeG.appendChild(tx);
+  });
+
+  // ---- route cards ------------------------------------------------------
+  function buildRoute(g, name, colour) {
+    g.appendChild(el("rect", { class: "box", x: 0, y: 0, width: 620, height: 86, rx: 12, id: g.id + "-box" }));
+    g.appendChild(el("circle", { cx: 26, cy: 32, r: 9, fill: v(colour) }));
+    g.appendChild(el("text", { x: 44, y: 38, "font-size": 21, "font-weight": 650 }, name));
+    g.appendChild(el("text", { x: 44, y: 66, "font-size": 15, class: "muted", id: g.id + "-calls" }));
+    g.appendChild(el("rect", { x: 260, y: 16, width: 150, height: 34, rx: 17, id: g.id + "-pill" }));
+    g.appendChild(el("text", { x: 335, y: 39, "text-anchor": "middle", "font-size": 15, "font-weight": 700, class: "mono", id: g.id + "-state" }));
+    g.appendChild(el("text", { x: 260, y: 72, "font-size": 14, class: "muted" }, "consecutive failures"));
+    g.appendChild(el("circle", { cx: 402, cy: 67, r: 7, id: g.id + "-f0" }));
+    g.appendChild(el("circle", { cx: 422, cy: 67, r: 7, id: g.id + "-f1" }));
+    g.appendChild(el("text", { x: 600, y: 38, "text-anchor": "end", "font-size": 17, "font-weight": 650, id: g.id + "-act" }));
+  }
+  buildRoute($("route-a"), "provider-a", "a");
+  buildRoute($("route-b"), "provider-b", "b");
+
+  const STATE_TONE = { "CLOSED": "ok", "OPEN": "bad", "HALF_OPEN": "warn" };
+  function paintRoute(id, s) {
+    $(id + "-pill").style.fill = v(STATE_TONE[s.state] + "-soft");
+    $(id + "-pill").style.stroke = v(STATE_TONE[s.state]);
+    $(id + "-state").textContent = s.state;
+    $(id + "-state").style.fill = v(STATE_TONE[s.state]);
+    $(id + "-calls").textContent = `stream() called ${s.calls}x`;
+    [0, 1].forEach((i) => {
+      const c = $(id + "-f" + i);
+      c.style.fill = i < s.fails ? v("bad") : "none";
+      c.style.stroke = i < s.fails ? v("bad") : v("line");
+      c.style.strokeWidth = 2;
+    });
+    const box = $(id + "-box");
+    const tone = s.act === "streaming" ? (id === "route-a" ? "a" : "b") : s.act === "error" ? "bad" : s.act === "skipped" ? "muted" : "line";
+    box.style.stroke = v(tone);
+    box.style.strokeWidth = tone === "line" ? 2 : 3;
+    $(id).style.opacity = s.dim ? 0.4 : 1;
+    const ACT = { streaming: ["streaming", "ink"], error: ["error", "bad"], skipped: ["not called", "muted"], timeout: ["silent", "warn"] };
+    const a = ACT[s.act];
+    $(id + "-act").textContent = a ? a[0] : "";
+    if (a) $(id + "-act").style.fill = v(a[1]);
+  }
+
+  // ---- timeline ---------------------------------------------------------
+  // Each step patches the state; `fn` adds continuous motion within a step.
+  const A = (o) => ({ a: o }), B = (o) => ({ b: o });
+  const fresh = { committed: 0, sink: "", trail: [], timer: "idle", banner: null, a: { act: null, dim: false }, b: { act: null, dim: false }, sinkNote: "" };
+  const S = [
+    { at: 0, n: "", t: "Inside the failover client", s: "Two routes, each with its own circuit breaker (threshold 2). Fake clock, fake providers.", line: [] },
+    // 1 healthy
+    { at: 2.6, n: "Request 1 of 7 · healthy", t: "Ask the breaker before calling anyone", s: "provider-a is closed, so try_acquire() says yes.", line: [0, 1], reset: true, a: { act: null } },
+    { at: 3.6, t: "Pump the stream under a timeout", s: "Until the first chunk arrives, silence counts as failure.", line: [4], a: { act: "streaming" }, calls: "a", timer: "run", timerFrom: 3.6, timerSpan: 3 },
+    { at: 4.4, t: "First chunk: count it, then write it", s: "committed goes up before the write; the timeout is disarmed for good.", line: [4], timer: "off",
+      fn: (st, l) => streamWords(st, ["alpha ", "beta ", "gamma"], l, 1.6) },
+    { at: 6.4, t: "Success closes the loop", s: "record_success() resets the failure count.", line: [12, 13], a: { act: null }, trail: [["provider-a", "ok"]] },
+    // 2 fail before first chunk
+    { at: 8.0, n: "Request 2 of 7 · fails before first chunk", t: "provider-a errors before sending anything", s: "", line: [4], reset: true, a: { act: "streaming" }, calls: "a", timer: "run", timerFrom: 8.0, timerSpan: 3 },
+    { at: 8.7, t: "Count the failure", s: "record_failure(): 1 of 2.", line: [7, 8], a: { act: "error" }, fails: ["a", 1], timer: "idle" },
+    { at: 9.6, t: "Nothing committed, so move on", s: "committed == 0: the user has seen nothing. Try the next route.", line: [9, 11], trail: [["provider-a", "failed"]] },
+    { at: 10.6, t: "provider-b answers", s: "The client sees only provider-b's text.", line: [4], a: { act: null }, b: { act: "streaming" }, calls: "b", timer: "off",
+      fn: (st, l) => streamWords(st, ["one ", "two ", "three"], l, 1.2) },
+    { at: 12.0, line: [12, 13], b: { act: null }, trail: [["provider-a", "failed"], ["provider-b", "ok"]] },
+    // 3 hang
+    { at: 13.2, n: "Request 3 of 7 · goes silent", t: "provider-a connects, then says nothing", s: "The first-chunk timeout (200 ms here) runs down.", line: [4], reset: true, a: { act: "timeout" }, calls: "a", timer: "run", timerFrom: 13.4, timerSpan: 1.6 },
+    { at: 15.0, t: "TimeoutError is a provider failure too", s: "Second consecutive failure: the breaker trips open and its count resets to 0.", line: [7, 8], a: { act: "error" }, fails: ["a", 0], aState: "OPEN", timer: "expired", trail: [["provider-a", "timed-out"]] },
+    { at: 16.2, t: "Fail over to provider-b", s: "Still nothing committed, so this is safe.", line: [4], a: { act: null }, b: { act: "streaming" }, calls: "b", timer: "off",
+      fn: (st, l) => streamWords(st, ["one ", "two ", "three"], l, 1.0) },
+    { at: 17.4, line: [12, 13], b: { act: null }, trail: [["provider-a", "timed-out"], ["provider-b", "ok"]] },
+    // 4 open
+    { at: 18.4, n: "Request 4 of 7 · breaker open", t: "An open breaker refuses without a call", s: "provider-a is skipped outright; its call count does not move.", line: [1, 2], reset: true, a: { act: "skipped" }, trail: [["provider-a", "skipped-open"]] },
+    { at: 19.6, t: "provider-b serves straight away", s: "No timeout is wasted on a provider known to be down.", line: [4], b: { act: "streaming" }, calls: "b", timer: "off",
+      fn: (st, l) => streamWords(st, ["one ", "two ", "three"], l, 1.0) },
+    { at: 20.8, line: [12, 13], b: { act: null }, trail: [["provider-a", "skipped-open"], ["provider-b", "ok"]] },
+    // 5 half-open probe
+    { at: 21.8, n: "Request 5 of 7 · cool-down over", t: "Advance the fake clock by 60 s", s: "The reset window has passed: the breaker reads HALF_OPEN.", line: [], reset: true, clock: 60, aState: "HALF_OPEN" },
+    { at: 23.0, t: "Exactly one probe is admitted", s: "try_acquire() lets this request through; a second concurrent one would be refused.", line: [0, 1], a: { act: null } },
+    { at: 23.9, t: "The probe streams normally", s: "", line: [4], a: { act: "streaming" }, calls: "a", timer: "off",
+      fn: (st, l) => streamWords(st, ["alpha ", "beta ", "gamma"], l, 1.0) },
+    { at: 25.1, t: "Probe succeeded: breaker closes", s: "provider-a is back in rotation with a clean count.", line: [12, 13], a: { act: null }, aState: "CLOSED", fails: ["a", 0], trail: [["provider-a", "ok"]] },
+    // 6 mid-stream
+    { at: 26.6, n: "Request 6 of 7 · fails mid-stream", t: "provider-a starts answering", s: "", line: [4], reset: true, a: { act: "streaming" }, calls: "a", timer: "off",
+      fn: (st, l) => streamWords(st, ["alpha ", "beta ", "gamma"], l, 1.5, 2) },
+    { at: 28.2, t: "Then the stream breaks", s: "The failure still counts against provider-a's breaker.", line: [7, 8], a: { act: "error" }, fails: ["a", 1] },
+    { at: 29.2, t: "committed is 2: do not fail over", s: "Splicing provider-b's answer onto this one would be worse than stopping.", line: [9, 10], trail: [["provider-a", "interrupted"]], b: { dim: true },
+      banner: ["StreamInterrupted(committed_chunks=2): the partial answer stands and provider-b is never called", "warn"] },
+    // 7 sink failure
+    { at: 32.6, n: "Request 7 of 7 · the client goes away", t: "The write to the client fails", s: "The provider is healthy; the downstream sink is not.", line: [4], reset: true, a: { act: "streaming" }, calls: "a", timer: "off", committed: 1, sinkNote: "connection reset" },
+    { at: 33.8, t: "SinkError is not the provider's fault", s: "release() frees a probe slot without recording success or failure.", line: [5, 6], a: { act: null }, b: { dim: true },
+      banner: ["SinkError: no failover, breaker untouched. A dead client is not a reason to call another provider.", "bad"] },
+    // end
+    { at: 36.4, n: "", t: "One rule decides everything", s: "Fail over only while committed == 0. After that, stop honestly.", line: [9], reset: true, b: { dim: false },
+      banner: ["30 tests cover every transition shown here, offline, in under a second", "ok"] },
+  ];
+
+  function streamWords(st, words, local, span, stopAt) {
+    const n = Math.min(stopAt ?? words.length, Math.floor((local / span) * words.length) + 1);
+    st.committed = Math.max(0, n);
+    st.sink = words.slice(0, n).join("");
+  }
+
+  function stateAt(t) {
+    const st = {
+      ...fresh, step: "", title: "", sub: "", line: [], clock: 0,
+      a: { state: "CLOSED", fails: 0, calls: 0, act: null, dim: false },
+      b: { state: "CLOSED", fails: 0, calls: 0, act: null, dim: false },
+    };
+    let current = null;
+    for (const s of S) {
+      if (s.at > t) break;
+      current = s;
+      if (s.reset) {
+        st.committed = 0; st.sink = ""; st.trail = []; st.timer = "idle"; st.banner = null; st.sinkNote = "";
+        st.a.act = null; st.b.act = null; st.a.dim = false; st.b.dim = false;
+      }
+      if (s.n !== undefined) st.step = s.n;
+      if (s.t !== undefined) st.title = s.t;
+      if (s.s !== undefined) st.sub = s.s;
+      if (s.line) st.line = s.line;
+      if (s.a) Object.assign(st.a, s.a);
+      if (s.b) Object.assign(st.b, s.b);
+      if (s.calls) st[s.calls].calls += 1;
+      if (s.fails) st[s.fails[0]].fails = s.fails[1];
+      if (s.aState) st.a.state = s.aState;
+      if (s.clock !== undefined) st.clock = s.clock;
+      if (s.trail) st.trail = s.trail;
+      if (s.banner !== undefined) st.banner = s.banner;
+      if (s.committed !== undefined) st.committed = s.committed;
+      if (s.sinkNote !== undefined) st.sinkNote = s.sinkNote;
+      if (s.timer) { st.timer = s.timer; st.timerFrom = s.timerFrom; st.timerSpan = s.timerSpan; }
+      if (s.fn) s.fn(st, t - s.at);
+    }
+    st.since = current ? t - current.at : t;
+    st.current = current;
+    return st;
+  }
+
+  function lastTextStepAt(t) {
+    let at = 0;
+    for (const s of S) { if (s.at > t) break; if (s.t !== undefined) at = s.at; }
+    return at;
+  }
+
+  function render(t) {
+    const st = stateAt(t);
+    const fade = prog(t, lastTextStepAt(t), lastTextStepAt(t) + 0.3);
+    $("step").textContent = st.step;
+    $("title").textContent = st.title; $("sub").textContent = st.sub;
+    $("title").style.opacity = fade; $("sub").style.opacity = fade;
+
+    hlRects.forEach((r, i) => { r.style.opacity = st.line.includes(i) ? 1 : 0; });
+
+    paintRoute("route-a", st.a); paintRoute("route-b", st.b);
+    $("fake-clock").textContent = `fake clock: t = ${st.clock} s`;
+
+    // timer
+    const bar = $("timer-bar"), txt = $("timer-txt");
+    let frac = 0, tone = "line", label = "not running";
+    if (st.timer === "run") {
+      frac = 1 - prog(t, st.timerFrom, st.timerFrom + st.timerSpan);
+      tone = "warn"; label = "armed: waiting for first chunk";
+    } else if (st.timer === "off") { frac = 1; tone = "ok"; label = "disarmed: reschedule(None)"; }
+    else if (st.timer === "expired") { frac = 0; tone = "bad"; label = "expired: TimeoutError"; }
+    bar.setAttribute("width", Math.max(0.001, 264 * frac));
+    bar.style.fill = v(tone); bar.style.opacity = st.timer === "idle" ? 0 : 1;
+    txt.textContent = label; txt.style.fill = v(tone === "line" ? "muted" : tone);
+
+    // tracker + sink
+    $("committed").textContent = String(st.committed);
+    $("committed").style.fill = st.committed ? v("ink") : v("muted");
+    $("committed-note").textContent = st.committed ? "failover now forbidden" : "failover still allowed";
+    $("tracker-box").style.stroke = st.committed ? v("warn") : v("line");
+    $("sink").textContent = st.sinkNote ? `x  ${st.sinkNote}` : (st.sink || " ");
+    $("sink").style.fill = st.sinkNote ? v("bad") : v("ink");
+
+    // trail
+    const trail = $("trail");
+    while (trail.firstChild) trail.removeChild(trail.firstChild);
+    let x = 0;
+    const TONE = { ok: "ok", failed: "bad", "timed-out": "bad", "skipped-open": "warn", interrupted: "warn" };
+    st.trail.forEach(([p, o]) => {
+      const label = `${p}: ${o}`;
+      const w = 18 + label.length * 9.4;
+      const tn = TONE[o];
+      const r = el("rect", { x, y: 0, width: w, height: 32, rx: 16 });
+      r.style.fill = v(tn + "-soft"); r.style.stroke = v(tn);
+      trail.appendChild(r);
+      const tx = el("text", { x: x + w / 2, y: 21, "text-anchor": "middle", "font-size": 15, class: "mono" }, label);
+      tx.style.fill = v(tn);
+      trail.appendChild(tx);
+      x += w + 10;
+    });
+
+    // banner
+    const bOp = st.banner ? prog(st.since, 0, 0.3) : 0;
+    $("banner").style.opacity = bOp;
+    if (st.banner) {
+      $("banner-bg").style.fill = v(st.banner[1] + "-soft"); $("banner-bg").style.stroke = v(st.banner[1]);
+      $("banner-txt").textContent = st.banner[0]; $("banner-txt").style.fill = v(st.banner[1]);
+    }
+  }
+
+  // ---- runtime ----------------------------------------------------------
+  window.__duration = D;
+  window.__seek = (t) => render(clamp(t, 0, D));
+
+  const renderMode = new URLSearchParams(location.search).has("render");
+  if (renderMode) document.documentElement.classList.add("render");
+  const stage = $("stage");
+  function fit() { stage.style.transform = `scale(${Math.min(window.innerWidth / 1280, window.innerHeight / 720)})`; }
+  window.addEventListener("resize", fit); fit();
+
+  let playing = !renderMode, t0 = performance.now(), offset = 0;
+  const scrub = $("scrub"), clock = $("clock"), btn = $("play");
+  const now = () => (playing ? (offset + (performance.now() - t0) / 1000) % D : offset);
+  function tick() {
+    const t = now();
+    render(t);
+    scrub.value = String(Math.round((t / D) * 1000));
+    clock.textContent = t.toFixed(1) + "s";
+    if (playing) requestAnimationFrame(tick);
+  }
+  btn.addEventListener("click", () => {
+    if (playing) { offset = now(); playing = false; btn.textContent = "Play"; }
+    else { t0 = performance.now(); playing = true; btn.textContent = "Pause"; requestAnimationFrame(tick); }
+  });
+  scrub.addEventListener("input", () => { offset = (Number(scrub.value) / 1000) * D; t0 = performance.now(); if (!playing) tick(); });
+  render(0);
+  if (playing) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

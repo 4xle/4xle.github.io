@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streaming segmentation internals</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --bar: #e6e3da; --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --bar: #2c3039; --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden;
+    transform-origin: center center; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  #brand { left: 48px; top: 34px; }
+  #scene { right: 48px; top: 34px; }
+  #caption { left: 70px; right: 70px; top: 600px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 27px; line-height: 1.3; font-weight: 500; }
+  .pill { border-radius: 999px; padding: 8px 16px; font-size: 18px; white-space: nowrap; border: 2px solid var(--line);
+    background: var(--panel); box-shadow: var(--shadow); }
+  .panel { left: 560px; top: 92px; width: 672px; height: 490px; padding: 22px 26px; }
+  .panel h3 { margin: 0 0 14px; font-size: 24px; }
+  .runcol { width: 150px; }
+  .runrow { font-size: 17px; height: 27px; line-height: 27px; padding: 0 10px; border-radius: 6px; white-space: pre; }
+  .kv { font-size: 20px; line-height: 1.7; }
+  .big { font-size: 30px; font-weight: 700; }
+  .win { display: grid; grid-template-columns: repeat(3, 46px); gap: 4px; }
+  .win div { height: 46px; border-radius: 6px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 18px; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div id="brand" class="abs label">streaming segmentation · internals</div>
+  <div id="scene" class="abs label"></div>
+
+  <!-- Raster -->
+  <div id="rastercard" class="abs card" style="left:48px; top:92px; width:480px; height:490px; padding:20px 24px;">
+    <div class="label" id="rastertitle">Toy raster · 6 rows × 8 cols · 3 strips</div>
+    <svg id="grid" class="abs" style="left:24px; top:62px;" width="432" height="324" viewBox="0 0 432 324" aria-hidden="true">
+      <g id="cells"></g><g id="shade"></g><g id="edges"></g><g id="seams"></g><g id="focus"></g>
+    </svg>
+    <div id="rasterfoot" class="abs mono" style="left:24px; right:24px; top:404px; font-size:17px; color:var(--muted); line-height:1.5;"></div>
+  </div>
+
+  <!-- Scene panels (right) -->
+  <div id="pOwn" class="abs card panel">
+    <h3>Which strip owns which edge</h3>
+    <div class="kv">Each pixel links to 4 neighbours: right, down, down-right, down-left.<br>
+      An edge belongs to the strip holding its <b>upper/left</b> pixel.<br>
+      So strip 2 reads <span style="color:var(--amber); font-weight:700">one row of the next strip</span> and never
+      emits an edge twice.</div>
+    <div class="mono" style="margin-top:18px; font-size:19px; background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:14px 18px; line-height:1.6;">
+      edge_id = pixel × 4 + direction<br>
+      sort key = (weight, edge_id)
+    </div>
+    <div id="halo" class="kv" style="margin-top:18px; padding:12px 16px; border-left:4px solid var(--blue); background:var(--blue-soft); border-radius:8px; font-size:19px;">
+      With a pre-blur, a strip also reads a halo of ⌈4σ⌉ rows each side, blurs, then crops.
+      In the example, the blurred strip is bit-for-bit the same as the whole-image blur.
+    </div>
+  </div>
+
+  <div id="pRuns" class="abs card panel">
+    <h3 id="runsTitle">Each strip → one sorted run on disk</h3>
+    <div style="display:flex; gap:22px;">
+      <div id="runs" style="display:flex; gap:16px;"></div>
+      <div id="outcol" style="width:170px;">
+        <div class="label" style="color:var(--teal); margin-bottom:8px;">merged stream</div>
+        <div id="outrows"></div>
+      </div>
+    </div>
+    <div id="mergefoot" class="abs mono" style="left:26px; right:26px; bottom:18px; font-size:17px; color:var(--muted);"></div>
+  </div>
+
+  <div id="pUF" class="abs card panel">
+    <h3>Union-find walks the stream</h3>
+    <div class="mono kv" id="ufEdge"></div>
+    <div class="mono kv" id="ufA" style="margin-top:8px;"></div>
+    <div class="mono kv" id="ufB"></div>
+    <div id="ufVerdict" class="big" style="margin-top:14px;"></div>
+    <div class="kv" style="margin-top:16px; color:var(--muted); font-size:18px;">Merge when the edge is no heavier than either side's
+      internal difference plus k / size (k = <span id="kval"></span>). Path halving + union by size; ~20 bytes per pixel.</div>
+    <div id="ufCount" class="mono abs" style="left:26px; bottom:20px; font-size:18px; color:var(--muted);"></div>
+  </div>
+
+  <div id="pTile" class="abs card panel">
+    <h3 style="color:var(--red)">The failure: segment each strip on its own</h3>
+    <div class="kv">Tiles are cheap, but a tile can only merge what it can see.
+      Every seam becomes a boundary, whatever the pixels say.</div>
+    <div style="display:flex; gap:40px; margin-top:26px;">
+      <div><div class="label">streamed</div><div class="big" id="nStream" style="color:var(--teal); font-size:56px;"></div><div class="kv">segments</div></div>
+      <div><div class="label">tiled</div><div class="big" id="nTile" style="color:var(--red); font-size:56px;"></div><div class="kv">segments</div></div>
+    </div>
+    <div class="kv" style="margin-top:22px; font-size:19px; color:var(--muted)">Stitching tiles afterwards needs its own rules.
+      One global edge order needs none: the strips only decide where edges are <i>read</i>, not how they are merged.</div>
+  </div>
+
+  <div id="pMode" class="abs card panel">
+    <h3>Clean-up: labels are names, not numbers</h3>
+    <div style="display:flex; gap:34px; align-items:flex-start;">
+      <div><div class="label" style="margin-bottom:8px">3 × 3 window at a junction</div><div class="win" id="win"></div></div>
+      <div class="kv" style="font-size:19px;">
+        <div>sorted ids: <span class="mono">1 1 1 1 <b style="color:var(--red)">5</b> 9 9 9 9</span></div>
+        <div id="medianRow" style="margin-top:10px;">median filter → <b class="mono" style="color:var(--red)">5</b>: the one stray pixel wins</div>
+        <div id="modeRow" style="margin-top:10px;">mode filter → <b class="mono" style="color:var(--teal)">1</b>: most common; ties go to the centre, else the smaller id</div>
+      </div>
+    </div>
+    <div class="kv" id="modeNote" style="margin-top:24px; font-size:19px; color:var(--muted)">Numba kernel, parallel over rows.
+      A window that holds one label is skipped without sorting, which is most of an image.</div>
+  </div>
+
+  <div id="pSum" class="abs card panel">
+    <h3>What makes the example exact</h3>
+    <div class="kv" style="font-size:21px; line-height:1.9;">
+      1 · Strips own edges by their upper/left pixel: no gaps, no duplicates.<br>
+      2 · A halo makes each strip's blur equal the whole-image blur.<br>
+      3 · Ties break on edge_id, so the order never depends on strip size.<br>
+      4 · Union-find holds the pixels; disk holds the edges.<br>
+      5 · Example tests: streamed labels equal in-memory and a plain-Python reference.
+    </div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const D = /*DATA*/{"h":6,"w":8,"strip":2,"k":20.0,"min_size":4,"values":[10,10,32,31,31,31,32,30,11,10,11,32,31,30,31,30,12,12,12,11,32,31,30,31,11,11,12,10,12,30,31,32,10,12,11,11,12,12,32,31,12,12,10,10,10,11,32,31],"runs":[[[0.0,0],[0.0,2],[0.0,5],[0.0,10],[0.0,12],[0.0,14],[0.0,16],[0.0,17],[0.0,22],[0.0,23],[0.0,29],[0.0,42],[0.0,46],[0.0,50],[0.0,54],[0.0,58],[0.0,59],[0.0,63],[1.0,1],[1.0,6],[1.0,7],[1.0,8],[1.0,13],[1.0,18],[1.0,19],[1.0,20],[1.0,21],[1.0,25],[1.0,31],[1.0,32],[1.0,33],[1.0,34],[1.0,36],[1.0,41],[1.0,43],[1.0,44],[1.0,48],[1.0,49],[1.0,52],[1.0,53],[1.0,56],[1.0,57],[1.0,61],[2.0,24],[2.0,26],[2.0,27],[2.0,37],[2.0,38],[2.0,39],[2.0,55],[20.0,15],[20.0,47],[20.0,51],[21.0,9],[21.0,40],[21.0,45],[22.0,4],[22.0,11]],[[0.0,64],[0.0,68],[0.0,70],[0.0,73],[0.0,86],[0.0,91],[0.0,95],[0.0,96],[0.0,102],[0.0,107],[0.0,113],[0.0,114],[0.0,122],[0.0,127],[1.0,65],[1.0,66],[1.0,69],[1.0,71],[1.0,72],[1.0,75],[1.0,77],[1.0,78],[1.0,79],[1.0,80],[1.0,84],[1.0,85],[1.0,88],[1.0,89],[1.0,93],[1.0,97],[1.0,98],[1.0,100],[1.0,101],[1.0,103],[1.0,105],[1.0,106],[1.0,109],[1.0,111],[1.0,115],[1.0,116],[1.0,120],[1.0,121],[1.0,125],[2.0,74],[2.0,82],[2.0,90],[2.0,104],[2.0,108],[2.0,110],[2.0,118],[18.0,112],[18.0,117],[18.0,119],[19.0,87],[19.0,123],[20.0,81],[21.0,76],[22.0,83]],[[0.0,133],[0.0,135],[0.0,136],[0.0,144],[0.0,153],[0.0,157],[0.0,160],[0.0,168],[0.0,172],[1.0,132],[1.0,137],[1.0,138],[1.0,139],[1.0,140],[1.0,141],[1.0,142],[1.0,143],[1.0,146],[1.0,149],[1.0,152],[1.0,154],[1.0,159],[1.0,176],[1.0,184],[2.0,128],[2.0,129],[2.0,130],[2.0,134],[2.0,145],[2.0,147],[2.0,151],[2.0,164],[20.0,148],[20.0,150],[21.0,155],[21.0,180]]],"batches":[6,6,6,6,6,8,9,6,6,6,5,6,6,6,6,4,6,6,5,7,8,6,8,5,2,1],"log":[[0,0.0,0,1,20.0,20.0,1],[2,0.0,0,9,10.0,20.0,1],[5,0.0,1,9,-1,-1,0],[10,0.0,2,11,20.0,20.0,1],[12,0.0,3,4,20.0,20.0,1],[14,0.0,3,12,10.0,20.0,1],[16,0.0,4,5,6.667,20.0,1],[17,0.0,4,12,-1,-1,0],[22,0.0,5,14,5.0,20.0,1],[23,0.0,5,12,-1,-1,0],[29,0.0,7,15,20.0,20.0,1],[42,0.0,10,19,20.0,20.0,1],[46,0.0,11,20,10.0,20.0,1],[50,0.0,12,21,4.0,20.0,1],[54,0.0,13,22,20.0,20.0,1],[58,0.0,14,23,3.333,20.0,1],[59,0.0,14,21,-1,-1,0],[63,0.0,15,22,10.0,10.0,1],[64,0.0,16,17,20.0,20.0,1],[68,0.0,17,18,10.0,20.0,1],[70,0.0,17,26,6.667,20.0,1],[73,0.0,18,26,-1,-1,0],[86,0.0,21,30,2.857,20.0,1],[91,0.0,22,29,5.0,20.0,1],[95,0.0,23,30,-1,-1,0],[96,0.0,24,25,20.0,20.0,1],[102,0.0,25,34,10.0,20.0,1],[107,0.0,26,33,5.0,20.0,1],[113,0.0,28,36,20.0,20.0,1],[114,0.0,28,37,10.0,20.0,1],[122,0.0,30,39,2.5,20.0,1],[127,0.0,31,38,20.0,20.0,1],[133,0.0,33,41,4.0,20.0,1],[135,0.0,33,40,3.333,20.0,1],[136,0.0,34,35,6.667,20.0,1],[144,0.0,36,37,-1,-1,0],[153,0.0,38,46,10.0,20.0,1],[157,0.0,39,47,2.222,20.0,1],[160,0.0,40,41,-1,-1,0],[168,0.0,42,43,20.0,20.0,1],[172,0.0,43,44,10.0,20.0,1],[1,1.0,0,8,6.667,20.0,1],[6,1.0,1,10,6.0,10.0,1],[7,1.0,1,8,-1,-1,0],[8,1.0,2,3,6.667,2.0,1],[13,1.0,3,11,-1,-1,0],[18,1.0,4,13,2.538,4.0,1],[19,1.0,4,11,-1,-1,0],[20,1.0,5,6,2.111,20.0,1],[21,1.0,5,13,-1,-1,0],[25,1.0,6,14,-1,-1,0],[31,1.0,7,14,-1,-1,0],[32,1.0,8,9,-1,-1,0],[33,1.0,8,16,4.333,2.857,1],[34,1.0,8,17,-1,-1,0],[36,1.0,9,10,-1,-1,0],[41,1.0,10,18,-1,-1,0],[43,1.0,10,17,-1,-1,0],[44,1.0,11,12,-1,-1,0],[48,1.0,12,13,-1,-1,0],[49,1.0,12,20,-1,-1,0],[52,1.0,13,14,-1,-1,0],[53,1.0,13,21,-1,-1,0],[56,1.0,14,15,-1,-1,0],[57,1.0,14,22,-1,-1,0],[61,1.0,15,23,-1,-1,0],[65,1.0,16,24,2.538,5.0,1],[66,1.0,16,25,-1,-1,0],[69,1.0,17,25,-1,-1,0],[71,1.0,17,24,-1,-1,0],[72,1.0,18,19,-1,-1,0],[75,1.0,18,25,-1,-1,0],[77,1.0,19,27,2.176,20.0,1],[78,1.0,19,28,2.111,6.667,1],[79,1.0,19,26,-1,-1,0],[80,1.0,20,21,-1,-1,0],[84,1.0,21,22,-1,-1,0],[85,1.0,21,29,-1,-1,0],[88,1.0,22,23,-1,-1,0],[89,1.0,22,30,-1,-1,0],[93,1.0,23,31,2.053,6.667,1],[97,1.0,24,32,1.952,20.0,1],[98,1.0,24,33,-1,-1,0],[100,1.0,25,26,-1,-1,0],[101,1.0,25,33,-1,-1,0],[103,1.0,25,32,-1,-1,0],[105,1.0,26,34,-1,-1,0],[106,1.0,26,35,-1,-1,0],[109,1.0,27,35,-1,-1,0],[111,1.0,27,34,-1,-1,0],[115,1.0,28,35,-1,-1,0],[116,1.0,29,30,-1,-1,0],[120,1.0,30,31,-1,-1,0],[121,1.0,30,38,-1,-1,0],[125,1.0,31,39,-1,-1,0],[132,1.0,33,34,-1,-1,0],[137,1.0,34,42,1.909,6.667,1],[138,1.0,34,43,-1,-1,0],[139,1.0,34,41,-1,-1,0],[140,1.0,35,36,-1,-1,0],[141,1.0,35,43,-1,-1,0],[142,1.0,35,44,-1,-1,0],[143,1.0,35,42,-1,-1,0],[146,1.0,36,45,1.8,20.0,1],[149,1.0,37,45,-1,-1,0],[152,1.0,38,39,-1,-1,0],[154,1.0,38,47,-1,-1,0],[159,1.0,39,46,-1,-1,0],[176,1.0,44,45,-1,-1,0],[184,1.0,46,47,-1,-1,0],[24,2.0,6,7,-1,-1,0],[26,2.0,6,15,-1,-1,0],[27,2.0,6,13,-1,-1,0],[37,2.0,9,17,-1,-1,0],[38,2.0,9,18,-1,-1,0],[39,2.0,9,16,-1,-1,0],[55,2.0,13,20,-1,-1,0],[74,2.0,18,27,-1,-1,0],[82,2.0,20,29,-1,-1,0],[90,2.0,22,31,-1,-1,0],[104,2.0,26,27,-1,-1,0],[108,2.0,27,28,-1,-1,0],[110,2.0,27,36,-1,-1,0],[118,2.0,29,38,-1,-1,0],[128,2.0,32,33,-1,-1,0],[129,2.0,32,40,-1,-1,0],[130,2.0,32,41,-1,-1,0],[134,2.0,33,42,-1,-1,0],[145,2.0,36,44,-1,-1,0],[147,2.0,36,43,-1,-1,0],[151,2.0,37,44,-1,-1,0],[164,2.0,41,42,-1,-1,0],[112,18.0,28,29,1.769,1.909,0],[117,18.0,29,37,1.909,1.769,0],[119,18.0,29,36,1.909,1.769,0],[87,19.0,21,28,1.909,1.769,0],[123,19.0,30,37,1.909,1.769,0],[15,20.0,3,10,1.909,1.769,0],[47,20.0,11,18,1.909,1.769,0],[51,20.0,12,19,1.909,1.769,0],[81,20.0,20,28,1.909,1.769,0],[148,20.0,37,38,1.769,1.909,0],[150,20.0,37,46,1.769,1.909,0],[9,21.0,2,10,1.909,1.769,0],[40,21.0,10,11,1.769,1.909,0],[45,21.0,11,19,1.909,1.769,0],[76,21.0,19,20,1.769,1.909,0],[155,21.0,38,45,1.909,1.769,0],[180,21.0,45,46,1.769,1.909,0],[4,22.0,1,2,1.769,1.909,0],[11,22.0,2,9,1.909,1.769,0],[83,22.0,20,27,1.909,1.769,0]],"labels":[0,0,1,1,1,1,1,1,0,0,0,1,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,0,1,1,1,0,0,0,0,0,0,1,1,0,0,0,0,0,0,1,1],"tiled":[0,0,1,1,1,1,1,1,0,0,0,1,1,1,1,1,2,2,2,2,3,3,3,3,2,2,2,2,2,3,3,3,4,4,4,4,4,4,5,5,4,4,4,4,4,4,5,5]}/*END*/;
+  const DURATION = 38;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, { o = 1, x = 0, y = 0, s = 1 } = {}) => {
+    const el = $(id);
+    el.style.opacity = o.toFixed(3);
+    el.style.visibility = o < 0.002 ? "hidden" : "visible";
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  };
+
+  // Scene windows [start, end].
+  const S = { own: [3.2, 9.6], runs: [9.6, 13.4], merge: [13.4, 19.4], uf: [19.4, 26.6], tile: [26.6, 31.2], mode: [31.2, 35.4], sum: [35.4, DURATION] };
+  const CAPTIONS = [
+    [0.0, 3.2, "A toy raster: two fields split by a diagonal that crosses both strip seams."],
+    [3.2, 9.6, "Strip 2 builds every edge that starts in its rows, reading one row ahead for the downward links."],
+    [9.6, 13.4, "Each strip's edges are sorted in memory and written as one Parquet run."],
+    [13.4, 19.4, "A k-way merge holds one small batch per run. Everything up to the lowest batch tail is safe to emit."],
+    [19.4, 26.6, "The stream drives union-find. Strong boundaries are rejected; seams are invisible to it."],
+    [26.6, 31.2, "The tempting shortcut, segmenting each tile alone, splits both fields at every seam."],
+    [31.2, 35.4, "A median of label ids can pick a stray label. A majority vote cannot."],
+    [35.4, DURATION, "Example: streamed labels equal in-memory labels. Edges stay on disk; union-find (20 bytes per pixel) stays in RAM. The production port differed slightly."],
+  ];
+
+  const W = D.w, H = D.h, N = W * H, C = 54;
+  const HUES = [168, 32, 215, 350, 95, 270, 190, 55, 310, 125, 0, 240];
+  const colour = l => `hsl(${HUES[l % HUES.length]}, 52%, 50%)`;
+  const NS = "http://www.w3.org/2000/svg";
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+  const cx = i => (i % W) * C + C / 2, cy = i => Math.floor(i / W) * C + C / 2;
+  const rc = i => `(${Math.floor(i / W)},${i % W})`;
+
+  const cellR = [], cellT = [];
+  for (let i = 0; i < N; i++) {
+    cellR.push(mk("rect", { x: (i % W) * C + 2, y: Math.floor(i / W) * C + 2, width: C - 4, height: C - 4, rx: 6 }, $("cells")));
+    const t = mk("text", { x: cx(i), y: cy(i) + 7, "text-anchor": "middle", "font-size": 19, "font-weight": 600, class: "mono" }, $("cells"));
+    t.textContent = D.values[i]; cellT.push(t);
+  }
+  const look = mk("rect", { x: 0, y: 4 * C, width: W * C, height: C, fill: "var(--amber)", opacity: 0 }, $("shade"));
+  const own = mk("rect", { x: 0, y: 2 * C, width: W * C, height: 2 * C, fill: "none", stroke: "var(--blue)", "stroke-width": 4, rx: 8, opacity: 0 }, $("shade"));
+  const seamLines = [1, 2].map(s => mk("line", { x1: 0, x2: W * C, y1: s * D.strip * C, y2: s * D.strip * C, stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "6 6" }, $("seams")));
+
+  // Strip 2's edges, in emission order (source pixel then direction).
+  const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  const stripEdges = [];
+  for (let r = D.strip; r < 2 * D.strip; r++) for (let c = 0; c < W; c++) DIRS.forEach(([dy, dx]) => {
+    const rr = r + dy, cc = c + dx;
+    if (rr < H && cc >= 0 && cc < W) stripEdges.push([r * W + c, rr * W + cc, rr >= 2 * D.strip]);
+  });
+  const edgeLines = stripEdges.map(([u, v, ahead]) => mk("line", { x1: cx(u), y1: cy(u), x2: cx(v), y2: cy(v), stroke: ahead ? "var(--amber)" : "var(--blue)", "stroke-width": 3, "stroke-linecap": "round" }, $("edges")));
+  const focus = mk("line", { "stroke-width": 7, "stroke-linecap": "round" }, $("focus"));
+
+  // Runs, and an exact replay of the batched watermark merge (batch_rows = 6).
+  const BATCH = 6;
+  const key = r => r;
+  const le = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]);
+  const mergeSteps = (() => {
+    const cur = D.runs.map(rows => ({ rows, pos: 0, end: Math.min(BATCH, rows.length) }));
+    const steps = [];
+    let live = cur.filter(c => c.rows.length);
+    while (live.length) {
+      const wm = live.map(c => c.rows[c.end - 1]).reduce((m, k) => (le(k, m) ? k : m));
+      const before = cur.map(c => [c.pos, c.end]);
+      let out = [];
+      for (const c of live) {
+        while (c.pos < c.end && le(c.rows[c.pos], wm)) out.push(c.rows[c.pos++]);
+        if (c.pos === c.end) c.end = Math.min(c.end + BATCH, c.rows.length);
+      }
+      out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      steps.push({ before, wm, out });
+      live = cur.filter(c => c.pos < c.rows.length);
+    }
+    return steps;
+  })();
+  const stream = mergeSteps.flatMap(s => s.out);
+  const fmt = r => `${r[0].toFixed(0).padStart(2)} · ${String(r[1]).padStart(3)}`;
+
+  const VIS = 12;
+  const runRows = D.runs.map((rows, k) => {
+    const col = document.createElement("div"); col.className = "runcol";
+    col.innerHTML = `<div class="label" style="margin-bottom:8px">run-${k}.parquet</div>`;
+    const els = Array.from({ length: VIS }, () => { const d = document.createElement("div"); d.className = "runrow mono"; col.appendChild(d); return d; });
+    $("runs").appendChild(col);
+    return els;
+  });
+  const outRows = Array.from({ length: VIS }, () => { const d = document.createElement("div"); d.className = "runrow mono"; $("outrows").appendChild(d); return d; });
+
+  // Union-find replay over the logged decisions.
+  function ufState(count) {
+    const parent = Array.from({ length: N }, (_, i) => i), size = new Array(N).fill(1);
+    const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    for (let k = 0; k < count; k++) {
+      const [, , u, v, , , ok] = D.log[k];
+      if (!ok) continue;
+      let a = find(u), b = find(v);
+      if (size[a] < size[b]) [a, b] = [b, a];
+      parent[b] = a; size[a] += size[b];
+    }
+    const roots = new Map(); const lab = [];
+    for (let i = 0; i < N; i++) { const r = find(i); if (!roots.has(r)) roots.set(r, roots.size); lab.push(roots.get(r)); }
+    return { lab, size: i => size[find(i)], n: roots.size };
+  }
+  $("kval").textContent = D.k;
+  $("nStream").textContent = Math.max(...D.labels) + 1;
+  $("nTile").textContent = Math.max(...D.tiled) + 1;
+  const WIN = [1, 1, 9, 1, 5, 9, 1, 9, 9];
+  const winHue = { 1: 168, 5: 350, 9: 32 };
+  WIN.forEach(v => { const d = document.createElement("div"); d.textContent = v; d.style.background = `hsl(${winHue[v]}, 52%, 48%)`; $("win").appendChild(d); });
+
+  function paintGrid(t) {
+    const inUF = t >= S.uf[0];
+    const uf = inUF ? ufState(Math.round(E(t, S.uf[0] + .4, S.uf[1] - 1.4) * D.log.length)) : null;
+    const tileP = E(t, S.tile[0] + .2, S.tile[0] + .9) * (1 - E(t, S.tile[1] - .3, S.tile[1]));
+    const finalP = t >= S.mode[0];
+    for (let i = 0; i < N; i++) {
+      let fill = "var(--bar)", txt = "var(--ink)";
+      if (finalP) { fill = colour(D.labels[i] * 2); txt = "#fff"; }
+      else if (tileP > .5) { fill = colour(D.tiled[i] * 2 + 1); txt = "#fff"; }
+      else if (uf && uf.size(i) > 1) { fill = colour(uf.lab[i]); txt = "#fff"; }
+      cellR[i].setAttribute("fill", fill); cellT[i].setAttribute("fill", txt);
+    }
+    seamLines.forEach(l => {
+      l.setAttribute("stroke", tileP > .5 ? "var(--red)" : "var(--muted)");
+      l.setAttribute("stroke-width", tileP > .5 ? 5 : 2);
+    });
+    return uf;
+  }
+
+  function render(t) {
+    const sceneName = t < S.own[0] ? "" : t < S.runs[0] ? "1 · strips" : t < S.merge[0] ? "2 · spill" : t < S.uf[0] ? "3 · merge" :
+      t < S.tile[0] ? "4 · union-find" : t < S.mode[0] ? "5 · failure path" : t < S.sum[0] ? "6 · clean-up" : "summary";
+    $("scene").textContent = sceneName;
+    put("rastercard", { o: E(t, 0.1, 0.8), y: lerp(14, 0, E(t, 0.1, 0.8)) });
+
+    // Panels cross-fade.
+    const vis = ([a, b]) => E(t, a, a + .45) * (1 - E(t, b - .3, b));
+    put("pOwn", { o: vis(S.own) });
+    put("pRuns", { o: vis([S.runs[0], S.merge[1]]) });
+    put("pUF", { o: vis(S.uf) });
+    put("pTile", { o: vis(S.tile) });
+    put("pMode", { o: vis(S.mode) });
+    put("pSum", { o: E(t, S.sum[0], S.sum[0] + .5) });
+    $("halo").style.opacity = E(t, 6.6, 7.2).toFixed(3);
+
+    // Scene 1: ownership and look-ahead.
+    const ownOn = vis(S.own);
+    own.setAttribute("opacity", ownOn.toFixed(3));
+    look.setAttribute("opacity", (ownOn * .22 * E(t, 4.6, 5.2)).toFixed(3));
+    const shown = Math.round(E(t, 3.6, 6.2) * edgeLines.length);
+    edgeLines.forEach((l, k) => l.setAttribute("opacity", (k < shown ? ownOn * .6 : 0).toFixed(3)));
+    const ahead = stripEdges.filter(e => e[2]).length;
+    $("rasterfoot").innerHTML = ownOn > .05
+      ? `strip 2: ${stripEdges.length} edges, <span style="color:var(--amber)">${ahead} reach into the next strip</span>`
+      : t >= S.mode[0] ? `final labels: ${Math.max(...D.labels) + 1} segments` : "";
+
+    // Scenes 2 and 3: runs, then the merge.
+    const mergeT = seg(t, S.merge[0] + .4, S.merge[1] - .6);
+    const step = t < S.merge[0] ? -1 : Math.min(mergeSteps.length - 1, Math.floor(mergeT * mergeSteps.length));
+    $("runsTitle").textContent = step < 0 ? "Each strip → one sorted run on disk" : `Batched k-way merge · batch ${step + 1} of ${mergeSteps.length}`;
+    $("outcol").style.opacity = E(t, S.merge[0], S.merge[0] + .4).toFixed(3);
+    D.runs.forEach((rows, k) => {
+      const [pos, end] = step < 0 ? [0, 0] : mergeSteps[step].before[k];
+      const top = Math.max(0, Math.min(pos - 2, rows.length - VIS));
+      const reveal = E(t, S.runs[0] + .3 + k * .5, S.runs[0] + 1.1 + k * .5);
+      runRows[k].forEach((el, j) => {
+        const idx = top + j, r = rows[idx];
+        el.textContent = r ? fmt(r) : "";
+        const isWm = step >= 0 && r && r === mergeSteps[step].wm;
+        const done = idx < pos, inWin = idx >= pos && idx < end;
+        el.style.opacity = ((done ? .3 : 1) * reveal).toFixed(3);
+        el.style.background = inWin ? "var(--blue-soft)" : "transparent";
+        el.style.outline = isWm ? "2px solid var(--amber)" : "none";
+      });
+    });
+    const emitted = step < 0 ? 0 : mergeSteps.slice(0, step + 1).reduce((n, s) => n + s.out.length, 0);
+    const lastBatch = step < 0 ? 0 : mergeSteps[step].out.length;
+    outRows.forEach((el, j) => {
+      const idx = emitted - VIS + j, r = stream[idx];
+      el.textContent = idx >= 0 && r ? fmt(r) : "";
+      el.style.background = idx >= emitted - lastBatch && step >= 0 ? "var(--teal-soft)" : "transparent";
+    });
+    $("mergefoot").innerHTML = step < 0
+      ? `rows are (weight · edge_id), sorted by both; ${D.runs.map(r => r.length).join(" + ")} edges`
+      : `<span style="color:var(--blue)">■</span> batch ≤ ${BATCH} rows · <span style="color:var(--amber)">□</span> watermark · emitted ${emitted}/${stream.length}`;
+
+    // Scene 4: union-find; scene 5: tiling failure.
+    const uf = paintGrid(t);
+    const ufOn = vis(S.uf);
+    if (uf && t < S.uf[1]) {
+      const k = Math.min(D.log.length - 1, Math.max(0, Math.round(E(t, S.uf[0] + .4, S.uf[1] - 1.4) * D.log.length) - 1));
+      const [e, w, u, v, ta, tb, ok] = D.log[k];
+      $("ufEdge").textContent = `edge ${e}: ${rc(u)}–${rc(v)}  w = ${w.toFixed(0)}`;
+      $("ufA").textContent = ta < 0 ? "same component already" : `side A: Int + k/|A| = ${ta.toFixed(2)}`;
+      $("ufB").textContent = ta < 0 ? "" : `side B: Int + k/|B| = ${tb.toFixed(2)}`;
+      $("ufVerdict").textContent = ta < 0 ? "skip" : ok ? "merge" : "keep apart";
+      $("ufVerdict").style.color = ta < 0 ? "var(--muted)" : ok ? "var(--teal)" : "var(--red)";
+      $("ufCount").textContent = `edges ${k + 1} / ${D.log.length} · components ${uf.n}`;
+      focus.setAttribute("x1", cx(u)); focus.setAttribute("y1", cy(u));
+      focus.setAttribute("x2", cx(v)); focus.setAttribute("y2", cy(v));
+      focus.setAttribute("stroke", ok ? "var(--teal)" : "var(--red)");
+      focus.setAttribute("opacity", (ufOn * (t < S.uf[1] - 1.2 ? 1 : 0)).toFixed(3));
+    } else focus.setAttribute("opacity", 0);
+
+    $("rastertitle").textContent = t >= S.tile[0] && t < S.mode[0] ? "Same raster, segmented tile by tile" : "Toy raster · 6 rows × 8 cols · 3 strips";
+    $("medianRow").style.opacity = E(t, S.mode[0] + .8, S.mode[0] + 1.3).toFixed(3);
+    $("modeRow").style.opacity = E(t, S.mode[0] + 1.8, S.mode[0] + 2.3).toFixed(3);
+    $("modeNote").style.opacity = E(t, S.mode[0] + 2.6, S.mode[0] + 3.1).toFixed(3);
+
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    const last = cap === CAPTIONS[CAPTIONS.length - 1];
+    $("caption").style.opacity = (last ? E(t, cap[0], cap[0] + .35) : Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1]))).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    const s = Math.min(vp.width / 1280, vp.height / 720);
+    $("stage").style.transform = `scale(${s})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

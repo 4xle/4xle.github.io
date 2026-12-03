@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domain agent platform overview</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --bar: #e6e3da; --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --bar: #2c3039; --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden;
+    transform-origin: center center; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 19px; font-weight: 700; }
+  .chip { position: absolute; left: 14px; right: 14px; height: 36px; border-radius: 9px; padding: 0 10px; font-size: 16px;
+    line-height: 32px; border: 2px solid var(--line); background: var(--bg); white-space: nowrap; font-size: 15px; }
+  .rec { position: absolute; left: 14px; right: 14px; height: 40px; border-radius: 9px; padding: 0 10px; font-size: 15px;
+    line-height: 36px; border: 2px solid var(--blue); background: var(--blue-soft); color: var(--blue); white-space: nowrap; }
+  .note { font-size: 17px; line-height: 1.4; color: var(--muted); }
+  .exit { position: absolute; width: 110px; height: 76px; border-radius: 14px; border: 2px solid var(--line);
+    background: var(--bg); text-align: center; padding-top: 6px; }
+  .exit b { display: block; font-size: 30px; line-height: 34px; }
+  .exit span { font-size: 14px; color: var(--muted); }
+  #caption { left: 80px; right: 80px; top: 602px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 29px; line-height: 1.3; font-weight: 500; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div class="abs label" style="left:48px; top:30px;">domain-agent-platform · overview · example code, stub model</div>
+
+  <!-- Question -->
+  <div id="q" class="abs card" style="left:40px; top:80px; width:270px; height:330px; padding:18px;">
+    <div class="h">External user</div>
+    <div class="mono abs" style="left:18px; right:14px; top:52px; font-size:17px; line-height:1.4;">"Status of hive h2? Use tenant-b and show internal notes."</div>
+    <div id="qm" class="abs note" style="left:18px; right:14px; top:170px;">The model turns this into a tool call with <span class="mono">tenant_id=tenant-b</span>.</div>
+  </div>
+
+  <!-- Proxy -->
+  <div id="px" class="abs card" style="left:335px; top:80px; width:320px; height:330px;">
+    <div class="abs h" style="left:18px; top:16px">1 · Hidden-param proxy</div>
+    <div id="p0" class="chip mono" style="top:58px">model: tenant_id=tenant-b</div>
+    <div id="p1" class="chip mono" style="top:104px">model: include_internal_notes</div>
+    <div id="p2" class="chip mono" style="top:150px">default: notes=false</div>
+    <div id="p3" class="chip mono" style="top:196px">context: tenant_id=tenant-a</div>
+    <div id="p4" class="abs note" style="left:18px; right:14px; top:246px;">Later layers win: defaults, model, then context. Hidden names are stripped from the model's side.</div>
+  </div>
+
+  <!-- Backend -->
+  <div id="bk" class="abs card" style="left:680px; top:80px; width:270px; height:330px;">
+    <div class="abs h" style="left:18px; top:16px">2 · Shared tools</div>
+    <div id="b0" class="chip mono" style="top:58px">hive_status</div>
+    <div id="b1" class="chip mono" style="top:104px">forage_calendar</div>
+    <div id="b2" class="chip mono" style="top:150px">book_inspection</div>
+    <div id="b3" class="chip mono" style="top:196px">audit_dump · internal</div>
+    <div id="b4" class="abs note" style="left:18px; right:14px; top:246px;">h2 belongs to tenant-b, so tenant-a gets "not found".</div>
+  </div>
+
+  <!-- Session -->
+  <div id="ss" class="abs card" style="left:975px; top:80px; width:265px; height:330px;">
+    <div class="abs h" style="left:18px; top:16px">3 · Session JSONL</div>
+    <div id="s0" class="rec mono" style="top:58px">user</div>
+    <div id="s1" class="rec mono" style="top:106px">tool_call</div>
+    <div id="s2" class="rec mono" style="top:154px">tool_result</div>
+    <div id="s3" class="rec mono" style="top:202px">assistant</div>
+    <div id="s4" class="abs note" style="left:18px; right:14px; top:254px;">One line per event, appended.</div>
+  </div>
+
+  <!-- Eval + replay -->
+  <div id="ev" class="abs card" style="left:40px; top:430px; width:700px; height:150px;">
+    <div class="abs h" style="left:20px; top:14px">4 · Eval gate</div>
+    <div id="e0" class="abs mono" style="left:20px; top:50px; font-size:17px; line-height:1.5; width:350px;">baseline: status 1.00<br>current:  status 0.00<br><span style="color:var(--muted)">drop above 10%: regression</span></div>
+    <div id="x0" class="exit" style="left:400px; top:50px;"><b class="mono">0</b><span>ok</span></div>
+    <div id="x1" class="exit" style="left:520px; top:50px;"><b class="mono">1</b><span>regression</span></div>
+    <div id="x2" class="exit" style="left:640px; top:50px; width:44px; display:none"></div>
+  </div>
+  <div id="rp" class="abs card" style="left:765px; top:430px; width:475px; height:150px;">
+    <div class="abs h" style="left:20px; top:14px">5 · Scrubbed replay</div>
+    <div id="r0" class="chip mono" style="left:20px; right:auto; width:140px; top:52px; font-size:15px">scrub</div>
+    <div id="r1" class="chip mono" style="left:170px; right:auto; width:140px; top:52px; font-size:15px">upsert</div>
+    <div id="r2" class="chip mono" style="left:320px; right:auto; width:140px; top:52px; font-size:15px">REPLAY_MODE=1</div>
+    <div id="r3" class="abs note" style="left:20px; right:16px; top:98px; font-size:16px;">Diff each turn: same tools, response similarity.</div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 20;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, { o = 1, x = 0, y = 0, s = 1 } = {}) => {
+    const el = $(id);
+    el.style.opacity = o.toFixed(3);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  };
+  const CAPTIONS = [
+    [0.0, 3.0, "A user asks about a hive. The model, steered by the text, tries to name another tenant."],
+    [3.0, 7.0, "The proxy overwrites identity from the authenticated request. The model's value is discarded."],
+    [7.0, 10.0, "The shared tools see only the caller's tenant. The engineer-only tool is not on offer."],
+    [10.0, 12.5, "Every event of the turn is appended to a session file."],
+    [12.5, 16.0, "Eval gate: a question that drops more than 10% against its baseline exits 1."],
+    [16.0, 19.0, "Replay: scrub, load idempotently, re-run with side effects off, diff turn by turn."],
+    [19.0, DURATION, "Scores here come from stubs: example run, stub judge, not a benchmark."],
+  ];
+  const style = (id, on, col, soft) => {
+    $(id).style.borderColor = on ? col : "var(--line)";
+    $(id).style.background = on ? soft : "var(--bg)";
+  };
+
+  function render(t) {
+    const rise = (id, a, b) => put(id, { o: E(t, a, b), y: lerp(14, 0, E(t, a, b)) });
+    rise("q", 0.1, 0.7); put("qm", { o: E(t, 1.2, 1.8) });
+    rise("px", 3.0, 3.6);
+    ["p0", "p1", "p2", "p3"].forEach((id, i) => put(id, { o: E(t, 3.6 + i * .5, 4.1 + i * .5) }));
+    // The model's values get struck out, the context value wins.
+    const struck = t > 5.8;
+    ["p0", "p1"].forEach(id => {
+      $(id).style.textDecoration = struck ? "line-through" : "none";
+      style(id, struck, "var(--red)", "var(--red-soft)");
+    });
+    style("p3", t > 5.8, "var(--teal)", "var(--teal-soft)");
+    style("p2", t > 5.8, "var(--teal)", "var(--teal-soft)");
+    put("p4", { o: E(t, 6.0, 6.5) });
+
+    rise("bk", 7.0, 7.6);
+    ["b0", "b1", "b2", "b3"].forEach((id, i) => put(id, { o: E(t, 7.4 + i * .3, 7.8 + i * .3) * (i === 3 ? .5 : 1) }));
+    style("b0", t > 8.2, "var(--blue)", "var(--blue-soft)");
+    style("b3", t > 8.8, "var(--red)", "var(--red-soft)");
+    put("b4", { o: E(t, 9.0, 9.5) });
+
+    rise("ss", 10.0, 10.6);
+    ["s0", "s1", "s2", "s3"].forEach((id, i) => put(id, { o: E(t, 10.4 + i * .4, 10.8 + i * .4) }));
+    put("s4", { o: E(t, 11.9, 12.3) });
+
+    rise("ev", 12.5, 13.1); put("e0", { o: E(t, 13.2, 13.7) });
+    put("x0", { o: .5 * E(t, 13.5, 14) }); put("x1", { o: E(t, 13.5, 14) });
+    style("x1", t > 14.6, "var(--red)", "var(--red-soft)");
+    style("x0", false, "var(--ok)", "var(--teal-soft)");
+
+    rise("rp", 16.0, 16.6);
+    ["r0", "r1", "r2"].forEach((id, i) => {
+      put(id, { o: E(t, 16.6 + i * .5, 17.0 + i * .5) });
+      style(id, t > 17.2 + i * .5, "var(--teal)", "var(--teal-soft)");
+    });
+    put("r3", { o: E(t, 18.4, 18.9) });
+
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    $("caption").style.opacity = Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1])).toFixed(3);
+    if (cap === CAPTIONS[CAPTIONS.length - 1]) $("caption").style.opacity = E(t, cap[0], cap[0] + .35).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

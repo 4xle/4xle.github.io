@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disturbance ETL Overview</title>
+<style>
+  :root {
+    --bg: #f6f4ee; --panel: #ffffff; --ink: #1c2420; --muted: #5f6a64; --rule: #d9d6cc;
+    --c0: #cfdcc9; --early: #ecd57a; --prov: #f0a86a; --minor: #e07b2e; --major: #c2362b; --done: #7d4e8c;
+    --cloud: #c3c8cd; --accent: #2c6d8c; --good: #3f7d55; --nonforest: #e7e2d3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #131715; --panel: #1b201d; --ink: #e9ede9; --muted: #9aa59f; --rule: #2e3531;
+      --c0: #2b3a2e; --early: #b9a24a; --prov: #c9844b; --minor: #e08a43; --major: #e0574a; --done: #a77bb5;
+      --cloud: #474d53; --accent: #6fb0cf; --good: #6fb486; --nonforest: #2a2a24;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #131715; --panel: #1b201d; --ink: #e9ede9; --muted: #9aa59f; --rule: #2e3531;
+    --c0: #2b3a2e; --early: #b9a24a; --prov: #c9844b; --minor: #e08a43; --major: #e0574a; --done: #a77bb5;
+    --cloud: #474d53; --accent: #6fb0cf; --good: #6fb486; --nonforest: #2a2a24;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink); }
+  #stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; background: var(--bg); }
+  svg { display: block; width: 1280px; height: 720px; }
+  text { fill: var(--ink); }
+  .kicker { font-size: 14px; letter-spacing: 0.16em; fill: var(--muted); font-weight: 600; }
+  .headline { font-size: 34px; font-weight: 700; }
+  .body { font-size: 21px; fill: var(--muted); }
+  .label { font-size: 16px; fill: var(--muted); }
+  .mono { font-size: 15px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: var(--ink); }
+  .strong { font-size: 19px; font-weight: 650; }
+  .credit { font-size: 13px; fill: var(--muted); }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+    padding: 10px 16px; background: color-mix(in srgb, var(--panel) 92%, transparent); border-top: 1px solid var(--rule);
+    font: 14px system-ui, sans-serif; color: var(--ink); }
+  #controls button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--rule); background: var(--bg); color: var(--ink); cursor: pointer; min-width: 64px; }
+  #controls input { flex: 1; accent-color: var(--accent); }
+  #controls span { font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="stage"><svg id="svg" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub"><span id="clock">0.0 s</span></div>
+<script>
+(() => {
+  "use strict";
+  const DURATION = 19;
+  const RENDER = new URLSearchParams(location.search).get("render") === "1";
+  if (RENDER) document.documentElement.classList.add("render");
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("svg");
+
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const ease = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const prog = (t, a, b) => ease(clamp((t - a) / (b - a)));
+  const win = (t, a, b, f = 0.4) => Math.min(prog(t, a, a + f), 1 - prog(t, b - f, b));
+  function el(tag, attrs = {}, parent = svg, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  }
+
+  // ---------- synthetic month over one 16 x 16 cell ----------
+  const N = 16, ND = 255;
+  const COLOR = c => c === ND ? "var(--cloud)" : c === 0 ? "var(--c0)" : c <= 2 ? "var(--early)" : c === 3 ? "var(--minor)"
+    : c <= 5 ? "var(--prov)" : c === 6 ? "var(--major)" : "var(--done)";
+  function truth(d, r, c) {
+    if (r >= 2 && r <= 7 && c >= 2 && c <= 8) return d < 5 ? 0 : d < 13 ? 4 : d < 20 ? 5 : d < 26 ? 6 : 8;
+    if (r >= 10 && r <= 14 && c >= 9 && c <= 14) return d < 6 ? 0 : d < 12 ? 1 : d < 20 ? 2 : 3;
+    if (r >= 11 && r <= 13 && c >= 2 && c <= 4) return d >= 13 && d <= 16 ? 1 : 0;
+    return 0;
+  }
+  const inBox = (r, c, [r0, c0, r1, c1]) => r >= r0 && r < r1 && c >= c0 && c < c1;
+  const PERSIST = [0, 13, 2, 16];   // a cloud bank seen on every pass
+  const passes = [
+    { day: 3,  track: "A", res: 30, foot: [0, 0, 16, 16], cloud: [4, 10, 8, 14] },
+    { day: 8,  track: "B", res: 15, foot: [0, 5, 16, 16], cloud: [12, 6, 16, 9] },
+    { day: 13, track: "A", res: 30, foot: [0, 0, 16, 16], cloud: [4, 0, 8, 3] },
+    { day: 15, track: "C", res: 60, foot: [8, 0, 16, 16], cloud: null },
+    { day: 18, track: "B", res: 15, foot: [0, 5, 16, 16], cloud: [2, 12, 5, 16] },
+    { day: 23, track: "A", res: 30, foot: [0, 0, 16, 16], cloud: [9, 12, 12, 16] },
+    { day: 28, track: "B", res: 15, foot: [0, 5, 16, 16], cloud: [5, 4, 8, 7] },
+  ];
+  for (const p of passes) {
+    p.px = [];
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      let v = ND;
+      if (inBox(r, c, p.foot) && !inBox(r, c, PERSIST) && !(p.cloud && inBox(r, c, p.cloud))) v = truth(p.day, r, c);
+      p.px.push(v);
+    }
+    if (p.res === 60) {  // coarse pass: mode of each 2 x 2 block, ties to the lowest code
+      const out = p.px.slice();
+      for (let r = 0; r < N; r += 2) for (let c = 0; c < N; c += 2) {
+        const vals = [p.px[r * N + c], p.px[r * N + c + 1], p.px[(r + 1) * N + c], p.px[(r + 1) * N + c + 1]].filter(v => v !== ND);
+        let best = ND, bc = 0;
+        [...new Set(vals)].sort((a, b) => a - b).forEach(v => { const k = vals.filter(x => x === v).length; if (k > bc) { best = v; bc = k; } });
+        out[r * N + c] = out[r * N + c + 1] = out[(r + 1) * N + c] = out[(r + 1) * N + c + 1] = best;
+      }
+      p.px = out;
+    }
+  }
+  const monthly = [];
+  for (let i = 0; i < N * N; i++) {
+    const vals = passes.map(p => p.px[i]);
+    const valid = vals.filter(v => v !== ND);
+    let v = valid.length ? Math.max(...valid) : ND;
+    if (vals.includes(3)) v = 3;
+    if (vals.includes(6)) v = 6;
+    monthly.push(v);
+  }
+  const forest = i => { const r = Math.floor(i / N), c = i % N; return Math.abs(r - c) >= 2; };
+  const twin = monthly.map((v, i) => forest(i) ? v : 0);
+
+  // ---------- layout ----------
+  const PX = 22, CX = 96, CY = 176, SIDE = N * PX;
+  el("text", { x: 96, y: 62, class: "kicker" }, svg, "MONTHLY DISTURBANCE ETL");
+  const heads = [
+    [0, 4.2, "A month of satellite passes over one grid cell"],
+    [4.2, 8.6, "Different tracks, resolutions and clouds"],
+    [8.6, 12.4, "Collapse them into one monthly map"],
+    [12.4, 15.6, "Plus a forest-only twin"],
+    [15.6, DURATION + 1, "Every cell, every month, at a known address"],
+  ].map(([a, b, s]) => ({ a, b, e: el("text", { x: 96, y: 112, class: "headline" }, svg, s) }));
+
+  // the cell, drawn as 256 rects whose colours we set per frame
+  const cellG = el("g");
+  const frame = el("rect", { x: CX - 3, y: CY - 3, width: SIDE + 6, height: SIDE + 6, rx: 6, fill: "none", "stroke-width": 2 }, cellG);
+  frame.style.stroke = "var(--ink)";
+  const pix = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++)
+    pix.push(el("rect", { x: CX + c * PX + 1, y: CY + r * PX + 1, width: PX - 2, height: PX - 2, rx: 2 }, cellG));
+  const cellTag = el("text", { x: CX, y: CY + SIDE + 32, class: "label" }, cellG, "grid cell r0c0 · 30 m pixels");
+  const passTag = el("text", { x: CX + SIDE, y: CY - 16, "text-anchor": "end", class: "strong" }, cellG, "");
+  const footRect = el("rect", { fill: "none", "stroke-width": 3, "stroke-dasharray": "8 6", rx: 4 }, cellG);
+  footRect.style.stroke = "var(--accent)";
+
+  // the month strip
+  const RX = 560, SX0 = RX, SX1 = 1180, SY = 236;
+  const sx = d => SX0 + ((d - 1) / 30) * (SX1 - SX0);
+  const strip = el("g");
+  const axis = el("line", { x1: SX0, y1: SY, x2: SX1, y2: SY, "stroke-width": 2 }, strip); axis.style.stroke = "var(--muted)";
+  el("text", { x: SX0, y: SY + 28, class: "label" }, strip, "May 1");
+  el("text", { x: SX1, y: SY + 28, "text-anchor": "end", class: "label" }, strip, "May 31");
+  el("text", { x: SX0, y: SY - 52, class: "label" }, strip, "trailing 30-day window");
+  const ticks = passes.map(p => {
+    const g = el("g", {}, strip);
+    const dot = el("circle", { cx: sx(p.day), cy: SY, r: 8 }, g); dot.style.fill = "var(--accent)";
+    el("text", { x: sx(p.day), y: SY - 18, "text-anchor": "middle", class: "label" }, g, p.track);
+    return g;
+  });
+
+  // thumbnails of passes, which later fly into the cell
+  const TH = 6, thumbs = passes.map((p, k) => {
+    const g = el("g", {}, svg);
+    const bx = RX + (k % 4) * 156, by = 320 + Math.floor(k / 4) * 150;
+    const bg = el("rect", { x: -4, y: -4, width: N * TH + 8, height: N * TH + 8, rx: 4 }, g); bg.style.fill = "var(--panel)";
+    for (let i = 0; i < N * N; i++) {
+      const r = Math.floor(i / N), c = i % N;
+      const q = el("rect", { x: c * TH, y: r * TH, width: TH, height: TH }, g);
+      q.style.fill = COLOR(p.px[i]);
+    }
+    const lab = el("text", { x: 0, y: N * TH + 24, class: "label" }, g, `May ${p.day} · ${p.track} · ${p.res} m`);
+    return { g, bx, by, lab };
+  });
+
+  // legend
+  const legend = el("g");
+  const LEG = [[0, "0  no disturbance"], [1, "1–2  first / provisional, < 50 %"], [3, "3  confirmed, < 50 %"],
+    [4, "4–5  first / provisional, ≥ 50 %"], [6, "6  confirmed, ≥ 50 %"], [8, "7–8  finished"], [ND, "255  no data"]];
+  LEG.forEach(([code, s], i) => {
+    const sw = el("rect", { x: RX, y: 300 + i * 38, width: 24, height: 24, rx: 4 }, legend); sw.style.fill = COLOR(code);
+    el("text", { x: RX + 38, y: 319 + i * 38, class: "body" }, legend, s);
+  });
+  const ruleBox = el("g");
+  ["Per pixel, within the month:", "6 wins, then 3, then the highest code.", "Cloud on every pass stays no data."]
+    .forEach((s, i) => el("text", { x: RX, y: 560 + i * 30, class: i ? "body" : "strong" }, ruleBox, s));
+  legend.setAttribute("transform", "translate(0,-60)");
+
+  // forest twin
+  const twinG = el("g");
+  const TX = 700, TY = CY, TP = 22;
+  const twinFrame = el("rect", { x: TX - 3, y: TY - 3, width: N * TP + 6, height: N * TP + 6, rx: 6, fill: "none", "stroke-width": 2 }, twinG);
+  twinFrame.style.stroke = "var(--ink)";
+  const twinPix = [];
+  for (let i = 0; i < N * N; i++) {
+    const r = Math.floor(i / N), c = i % N;
+    twinPix.push(el("rect", { x: TX + c * TP + 1, y: TY + r * TP + 1, width: TP - 2, height: TP - 2, rx: 2 }, twinG));
+  }
+  el("text", { x: TX, y: TY + N * TP + 32, class: "label" }, twinG, "forest-only twin");
+  const mult = el("text", { x: (CX + SIDE + TX) / 2, y: CY + SIDE / 2 + 12, "text-anchor": "middle", class: "headline" }, twinG, "×");
+  const maskNote = el("g", {}, twinG);
+  el("text", { x: TX, y: TY + N * TP + 62, class: "body" }, maskNote, "NLCD forest classes 41, 42, 43, 90 kept;");
+  el("text", { x: TX, y: TY + N * TP + 90, class: "body" }, maskNote, "the pale band is not forest and becomes 0.");
+
+  // national grid + keys
+  const gridG = el("g");
+  const GX = 96, GY = 190, GS = 96;
+  const labels = ["r0c0", "r0c1", "r0c2", "r1c0", "r1c1", "r1c2"];
+  const gcells = labels.map((lab, k) => {
+    const g = el("g", {}, gridG);
+    const x = GX + (k % 3) * (GS + 14), y = GY + Math.floor(k / 3) * (GS + 14);
+    const b = el("rect", { x, y, width: GS, height: GS, rx: 6 }, g);
+    b.style.fill = lab === "r1c2" ? "var(--cloud)" : "var(--c0)";
+    el("text", { x: x + GS / 2, y: y + GS / 2 + 6, "text-anchor": "middle", class: "strong" }, g, lab);
+    return g;
+  });
+  const keyG = el("g", {}, gridG);
+  el("text", { x: GX, y: 450, class: "mono" }, keyG, "monthly/r0c0/2026-05-31/status__r0c0__2026-05-31");
+  el("text", { x: GX, y: 476, class: "mono" }, keyG, "monthly/r0c0/2026-05-31/status_forest__r0c0__2026-05-31");
+  el("text", { x: GX, y: 502, class: "mono" }, keyG, "monthly/r0c0/2026-05-31/success_status__r0c0__2026-05-31.txt");
+  const emptyNote = el("text", { x: GX, y: 548, class: "body" }, gridG, "No passes at all? r1c2 still gets an all-no-data map.");
+
+  el("text", { x: 1184, y: 690, "text-anchor": "end", class: "credit" }, svg, "Synthetic data · status codes after NASA/JPL OPERA DIST-ALERT (public data)");
+
+  // ---------- per-frame ----------
+  const P0 = 0.9, DT = 0.95;  // pass k lands at P0 + k * DT
+  function render(t) {
+    for (const h of heads) h.e.style.opacity = win(t, h.a, h.b, 0.35);
+    cellG.style.opacity = prog(t, 0.3, 1.0) * (1 - prog(t, 15.4, 15.9));
+
+    // which pass is on the cell right now
+    const k = Math.floor((t - P0) / DT);
+    const collapse = prog(t, 8.8, 10.4);
+    if (t < P0) { pix.forEach(p => { p.style.fill = "var(--c0)"; p.style.opacity = 0.45; }); passTag.textContent = ""; footRect.style.opacity = 0; }
+    else if (collapse <= 0) {
+      const p = passes[Math.min(k, passes.length - 1)];
+      pix.forEach((q, i) => { q.style.fill = COLOR(p.px[i]); q.style.opacity = p.px[i] === ND && !inBox(Math.floor(i / N), i % N, p.foot) ? 0.25 : 1; });
+      passTag.textContent = `May ${p.day} · track ${p.track} · ${p.res} m`;
+      const [r0, c0, r1, c1] = p.foot;
+      footRect.setAttribute("x", CX + c0 * PX); footRect.setAttribute("y", CY + r0 * PX);
+      footRect.setAttribute("width", (c1 - c0) * PX); footRect.setAttribute("height", (r1 - r0) * PX);
+      footRect.style.opacity = 1 - prog(t, 8.2, 8.7);
+    } else {
+      pix.forEach((q, i) => {
+        const delay = ((i % N) + Math.floor(i / N)) / (2 * N);
+        const pp = prog(t, 8.8 + delay * 1.2, 9.4 + delay * 1.2);
+        q.style.fill = COLOR(pp > 0.5 ? monthly[i] : passes[passes.length - 1].px[i]);
+        q.style.opacity = 1;
+      });
+      passTag.textContent = collapse > 0.5 ? "May 2026 · monthly composite" : "";
+      footRect.style.opacity = 0;
+    }
+
+    strip.style.opacity = win(t, 0.7, 8.6);
+    ticks.forEach((g, i) => { g.style.opacity = prog(t, P0 + i * DT, P0 + i * DT + 0.3); });
+    thumbs.forEach(({ g, bx, by, lab }, i) => {
+      const appear = prog(t, P0 + i * DT + 0.3, P0 + i * DT + 0.7);
+      const fly = prog(t, 8.6, 9.6);
+      const x = bx + (CX + SIDE / 2 - 48 - bx) * fly, y = by + (CY + SIDE / 2 - 48 - by) * fly;
+      g.setAttribute("transform", `translate(${x},${y}) scale(${1 - 0.6 * fly})`);
+      g.style.opacity = appear * (1 - prog(t, 9.4, 9.9));
+      lab.style.opacity = 1 - prog(t, 8.6, 8.9);
+    });
+    legend.style.opacity = win(t, 9.6, 12.4);
+    ruleBox.style.opacity = win(t, 10.2, 12.4);
+
+    twinG.style.opacity = win(t, 12.5, 15.6);
+    const mk = prog(t, 13.0, 14.0);
+    twinPix.forEach((q, i) => {
+      const nf = !forest(i);
+      q.style.fill = nf && mk > 0.5 ? "var(--nonforest)" : COLOR(nf ? monthly[i] : twin[i]);
+    });
+    maskNote.style.opacity = prog(t, 13.6, 14.2);
+
+    gridG.style.opacity = prog(t, 15.8, 16.4);
+    gcells.forEach((g, i) => { const p = prog(t, 16.0 + i * 0.15, 16.4 + i * 0.15); g.style.opacity = p; });
+    keyG.style.opacity = prog(t, 17.0, 17.5);
+    emptyNote.style.opacity = prog(t, 17.6, 18.1);
+  }
+
+  // ---------- timeline / controls ----------
+  const stage = document.getElementById("stage");
+  function fit() {
+    const s = Math.min(innerWidth / 1280, (innerHeight - (RENDER ? 0 : 48)) / 720);
+    stage.style.top = RENDER ? "50%" : "calc(50% - 24px)";
+    stage.style.transform = `translate(-50%, -50%) scale(${s})`;
+    stage.style.transformOrigin = "center center";
+  }
+  addEventListener("resize", fit); fit();
+
+  let cur = 0, playing = !RENDER, last = null;
+  const scrub = document.getElementById("scrub"), clock = document.getElementById("clock"), btn = document.getElementById("play");
+  function show(t) { cur = clamp(t, 0, DURATION); render(cur); scrub.value = String(Math.round((cur / DURATION) * 1000)); clock.textContent = `${cur.toFixed(1)} / ${DURATION} s`; }
+  window.__duration = DURATION;
+  window.__seek = t => { playing = false; show(t); };
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; last = null; };
+  scrub.oninput = () => { playing = false; btn.textContent = "Play"; show((Number(scrub.value) / 1000) * DURATION); };
+  function tick(now) {
+    if (playing) { if (last !== null) { let n = cur + (now - last) / 1000; if (n > DURATION) n = 0; show(n); } last = now; }
+    else last = null;
+    requestAnimationFrame(tick);
+  }
+  show(0);
+  if (!RENDER) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

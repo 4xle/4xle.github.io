@@ -1,0 +1,59 @@
+---
+layout: default
+---
+{%- assign projects = site.pages | where: "layout", "project" | sort: "order", "last" -%}
+<section class="hero container" aria-labelledby="hero-title">
+  <p class="eyebrow">{{ page.eyebrow | default: site.tagline }}</p>
+  <h1 class="hero__title" id="hero-title">{{ page.headline }}</h1>
+  {%- if page.intro %}<p class="hero__intro">{{ page.intro }}</p>{% endif %}
+  <ul class="hero__links">
+    <li><a class="button button--primary" href="{{ '/professional/' | relative_url }}">See the work <span aria-hidden="true">→</span></a></li>
+    <li><a class="button" href="https://github.com/{{ site.github_username }}">GitHub</a></li>
+    <li><a class="button" href="mailto:{{ site.contact_email }}">Email</a></li>
+  </ul>
+</section>
+
+<section class="section container" aria-labelledby="about-title">
+  <div class="section__grid">
+    <header class="section__label">
+      <span class="section__num" aria-hidden="true">01</span>
+      <h2 id="about-title">About</h2>
+    </header>
+    <div class="prose prose--lead">
+      {{ content }}
+    </div>
+  </div>
+</section>
+
+<section class="section container" aria-labelledby="work-title">
+  <div class="section__head">
+    <header class="section__label">
+      <span class="section__num" aria-hidden="true">02</span>
+      <h2 id="work-title">Selected work</h2>
+    </header>
+    <a class="more-link" href="{{ '/professional/' | relative_url }}">All projects <span aria-hidden="true">→</span></a>
+  </div>
+  {%- if projects.size > 0 %}
+  <div class="card-grid">
+    {%- for p in projects limit: 6 %}
+      {% include project-card.html project=p show_track=true %}
+    {%- endfor %}
+  </div>
+  {%- else %}
+  <p class="empty-note">Project write-ups are on their way.</p>
+  {%- endif %}
+</section>
+
+<section class="section container" aria-labelledby="elsewhere-title">
+  <div class="section__grid">
+    <header class="section__label">
+      <span class="section__num" aria-hidden="true">03</span>
+      <h2 id="elsewhere-title">Elsewhere</h2>
+    </header>
+    <ul class="link-list">
+      <li><a href="https://github.com/{{ site.github_username }}"><span class="link-list__k">GitHub</span><span class="link-list__v">github.com/{{ site.github_username }}</span></a></li>
+      <li><a href="mailto:{{ site.contact_email }}"><span class="link-list__k">Email</span><span class="link-list__v">{{ site.contact_email }}</span></a></li>
+      <li><a href="{{ '/academic/' | relative_url }}"><span class="link-list__k">Academic</span><span class="link-list__v">Education, research and talks</span></a></li>
+    </ul>
+  </div>
+</section>

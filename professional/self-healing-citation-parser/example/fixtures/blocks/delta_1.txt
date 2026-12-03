@@ -1,0 +1,5 @@
+Ledger of sources
+11 :: Barn swallow nest boxes :: https://docs.example/swallow-boxes
+12 :: Pollinator strip widths :: https://papers.test/strip-widths
+13 :: Beetle bank design :: https://docs.example/beetle-bank
+14 :: Dew pond lining :: https://notes.invalid/dew-pond

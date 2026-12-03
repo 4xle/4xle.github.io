@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domain agent platform internals</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --blue: #2f62c9; --blue-soft: #e3ebfb; --teal: #0f8a7a; --teal-soft: #dcf2ee;
+    --red: #c8324b; --red-soft: #fbe3e7; --amber: #c27a0e; --amber-soft: #fbefd9;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --blue: #7aa2f7; --blue-soft: #1f2a42; --teal: #4fd1bd; --teal-soft: #173431;
+      --red: #f07087; --red-soft: #3d1d25; --amber: #f0a33a; --amber-soft: #3a2e1a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden; flex: none; }
+  .abs { position: absolute; }
+  .scene { position: absolute; inset: 0; }
+  .card { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+    box-shadow: var(--shadow); padding: 18px; }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 21px; font-weight: 700; margin-bottom: 10px; }
+  .row { position: absolute; left: 16px; right: 16px; height: 44px; border-radius: 10px; padding: 0 12px;
+    font-size: 18px; line-height: 40px; border: 2px solid var(--line); background: var(--bg); white-space: nowrap; }
+  .t { font-size: 18px; line-height: 1.45; color: var(--muted); }
+  .code { white-space: pre; font-size: 20px; line-height: 1.5; }
+  #caption { left: 80px; right: 80px; top: 610px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 29px; line-height: 1.3; font-weight: 500; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div class="abs label" style="left:48px; top:30px;">domain-agent-platform · internals · example code</div>
+
+  <!-- Scene A: merge layers -->
+  <div id="sA" class="scene">
+    <div class="abs h" style="left:48px; top:72px;">Hidden-parameter merge: later layers win</div>
+    <div id="a0" class="card" style="left:48px; top:120px; width:260px; height:230px;">
+      <div class="h">1 · Defaults</div>
+      <div class="code mono">include_internal_notes
+  = false</div>
+      <div class="t" style="margin-top:10px">Only declared params.</div>
+    </div>
+    <div id="a1" class="card" style="left:338px; top:120px; width:300px; height:230px;">
+      <div class="h">2 · Model args</div>
+      <div class="code mono">hive_id = "h2"
+tenant_id = "tenant-b"</div>
+      <div class="t" style="margin-top:10px">None dropped, False kept. Hidden names stripped.</div>
+    </div>
+    <div id="a2" class="card" style="left:668px; top:120px; width:280px; height:230px;">
+      <div class="h">3 · Context</div>
+      <div class="code mono">tenant_id = "tenant-a"</div>
+      <div class="t" style="margin-top:10px">From the authenticated request. Missing means an error.</div>
+    </div>
+    <div id="a3" class="card" style="left:978px; top:120px; width:254px; height:230px; border-color:var(--teal);">
+      <div class="h">Backend call</div>
+      <div class="code mono" style="font-size:18px">hive_id = "h2"
+tenant_id = "tenant-a"
+notes = false</div>
+    </div>
+    <div id="a4" class="card" style="left:48px; top:376px; width:1184px; height:200px;">
+      <div class="h">Three bugs, three regression tests</div>
+      <div id="b1" class="row mono" style="left:16px; right:auto; width:370px; top:56px; font-size:17px">injected into undeclared params: 400</div>
+      <div id="b2" class="row mono" style="left:408px; right:auto; width:370px; top:56px; font-size:17px">static defaults dropped</div>
+      <div id="b3" class="row mono" style="left:800px; right:auto; width:368px; top:56px; font-size:17px">model could set hidden params</div>
+      <div id="bt" class="t" style="position:absolute; left:18px; top:116px; right:18px;">Plus the incident: an overridable safety default set to false let a response overflow.</div>
+    </div>
+  </div>
+
+  <!-- Scene B: audience profiles -->
+  <div id="sB" class="scene">
+    <div class="abs h" style="left:48px; top:72px;">One tool source, two audience profiles</div>
+    <div id="c0" class="card" style="left:48px; top:120px; width:360px; height:430px;">
+      <div class="h">Internal profile</div>
+      <div class="row mono" style="top:60px">hive_status</div>
+      <div class="row mono" style="top:114px">forage_calendar</div>
+      <div class="row mono" style="top:168px">book_inspection</div>
+      <div class="row mono" style="top:222px; border-color:var(--blue); background:var(--blue-soft); color:var(--blue)">audit_dump</div>
+      <div class="t abs" style="left:16px; right:16px; top:290px;">Caller supplies tenant and flags. Nothing hidden, nothing denied.</div>
+    </div>
+    <div id="c1" class="card" style="left:460px; top:120px; width:360px; height:430px; border-color:var(--teal);">
+      <div class="h">External profile</div>
+      <div class="row mono" style="top:60px">hive_status</div>
+      <div class="row mono" style="top:114px">forage_calendar</div>
+      <div class="row mono" style="top:168px">book_inspection</div>
+      <div id="c1x" class="row mono" style="top:222px; border-color:var(--red); background:var(--red-soft); color:var(--red)">audit_dump: 403</div>
+      <div class="t abs" style="left:16px; right:16px; top:290px;">Tenant and notes flag hidden, injected server-side. Denied tools never reach the backend.</div>
+    </div>
+    <div id="c2" class="card" style="left:872px; top:120px; width:360px; height:430px;">
+      <div class="h">Layered defence</div>
+      <div id="l0" class="row mono" style="top:60px">1 deny list hides tools</div>
+      <div id="l1" class="row mono" style="top:114px">2 proxy overwrites identity</div>
+      <div id="l2" class="row mono" style="top:168px">3 backend scopes by tenant</div>
+      <div id="l3" class="t abs" style="left:16px; right:16px; top:236px;">The backend scoping is the real boundary. The proxy is defence in depth. Safer default: allow-list the external profile.</div>
+    </div>
+  </div>
+
+  <!-- Scene C: replay -->
+  <div id="sC" class="scene">
+    <div class="abs h" style="left:48px; top:72px;">Replay a real conversation safely</div>
+    <div id="d0" class="card" style="left:48px; top:120px; width:260px; height:300px;">
+      <div class="h">Scrub</div>
+      <div class="code mono" style="font-size:17px">bee@keeper.test
+  ↓ HMAC-SHA256
+a1f3…@example.invalid</div>
+      <div class="t" style="margin-top:10px">Same input and salt, same pseudonym.</div>
+    </div>
+    <div id="d1" class="card" style="left:338px; top:120px; width:260px; height:300px;">
+      <div class="h">Upsert</div>
+      <div class="code mono" style="font-size:17px">ON CONFLICT
+  DO UPDATE
+delete stale turns</div>
+      <div class="t" style="margin-top:10px">Twice equals once. Stage guard refuses production.</div>
+    </div>
+    <div id="d2" class="card" style="left:628px; top:120px; width:290px; height:300px;">
+      <div class="h">Re-run</div>
+      <div class="code mono" style="font-size:17px">REPLAY_MODE=1
+send_notification
+  → no-op</div>
+      <div class="t" style="margin-top:10px">Exact "1" only. Read at call time.</div>
+    </div>
+    <div id="d3" class="card" style="left:948px; top:120px; width:284px; height:300px;">
+      <div class="h">Diff per turn</div>
+      <div class="code mono" style="font-size:17px">tools: same order?
+text: ratio 0.0 to 1.0</div>
+      <div class="t" style="margin-top:10px">Flags change, not correctness.</div>
+    </div>
+    <div id="d4" class="card" style="left:48px; top:444px; width:1184px; height:120px;">
+      <div class="h" style="margin-bottom:6px">Feedback and tracing</div>
+      <div class="t">Thumbs up 1.0, down 0.0. Telemetry is a child span, and metrics keep only query traces, so orphan roots no longer count as failures.</div>
+    </div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 24;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, o, y = 0) => {
+    const el = $(id);
+    el.style.opacity = o.toFixed(3);
+    el.style.transform = `translateY(${y.toFixed(1)}px)`;
+  };
+  const rise = (t, id, a, b) => put(id, E(t, a, b), lerp(12, 0, E(t, a, b)));
+  const mark = (id, on, col, soft) => {
+    $(id).style.borderColor = on ? col : "var(--line)";
+    $(id).style.background = on ? soft : "var(--bg)";
+  };
+  const CAPTIONS = [
+    [0, 2.5, "Three layers feed each tool call, in a fixed order."],
+    [2.5, 6.5, "The model's tenant is overwritten by the request context; defaults fill the rest."],
+    [6.5, 8, "Each bug found in the original has a named regression test."],
+    [8, 12, "Internal and external profiles share one set of tool definitions."],
+    [12, 16, "The external profile hides identity and denies engineer-only tools, with a 403 before the backend."],
+    [16, 20, "Replay: scrub, upsert idempotently, re-run with side effects off."],
+    [20, 24, "Then diff each turn, and keep orphan traces out of the failure metrics."],
+  ];
+
+  function render(t) {
+    const fade = (id, a, b, c, d) => $(id).style.opacity = Math.min(E(t, a, b), 1 - E(t, c, d)).toFixed(3);
+    fade("sA", 0, .5, 7.7, 8.2);
+    fade("sB", 8.0, 8.5, 15.7, 16.2);
+    fade("sC", 16.0, 16.5, 23.8, 24.0);
+    if (t >= 23.8) $("sC").style.opacity = "1";
+
+    rise(t, "a0", .3, .8); rise(t, "a1", 1.2, 1.7); rise(t, "a2", 2.2, 2.7);
+    mark("a2", t > 3.5, "var(--teal)", "var(--teal-soft)");
+    mark("a1", t > 3.5, "var(--red)", "var(--red-soft)");
+    $("a1").style.textDecoration = t > 3.5 ? "line-through" : "none";
+    rise(t, "a3", 4.2, 4.8);
+    rise(t, "a4", 5.5, 6.0);
+    ["b1", "b2", "b3"].forEach((id, i) => { put(id, E(t, 6.0 + i * .3, 6.4 + i * .3)); mark(id, t > 6.4 + i * .3, "var(--amber)", "var(--amber-soft)"); });
+    put("bt", E(t, 7.0, 7.4));
+
+    rise(t, "c0", 8.4, 8.9); rise(t, "c1", 12.0, 12.5); rise(t, "c2", 14.0, 14.5);
+    put("c1x", E(t, 13.0, 13.4));
+    ["l0", "l1", "l2"].forEach((id, i) => put(id, E(t, 14.4 + i * .4, 14.8 + i * .4)));
+    put("l3", E(t, 15.4, 15.8));
+
+    ["d0", "d1", "d2", "d3"].forEach((id, i) => rise(t, id, 16.4 + i * 1.0, 16.9 + i * 1.0));
+    rise(t, "d4", 20.6, 21.1);
+
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    $("caption").style.opacity = (cap === CAPTIONS[CAPTIONS.length - 1] ? E(t, cap[0], cap[0] + .35) :
+      Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1]))).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

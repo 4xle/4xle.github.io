@@ -1,0 +1,4 @@
+{
+  "ignore": ["assertions"],
+  "fail_on": "warning"
+}

@@ -1,0 +1,5 @@
+References
+[1] Soil moisture primer. https://docs.example/soil-primer
+[2] Crop rotation notes. https://papers.test/rotation
+[3] Field drainage basics. https://docs.example/drainage
+[4] Mulch depth survey. https://papers.test/mulch

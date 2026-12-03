@@ -1,0 +1,19 @@
+```python
+import re
+
+NAME = "dash_ref"
+LINE = re.compile(r"^-\s+(?P<title>.+?)\s+\(ref:(?P<key>[A-Za-z0-9-]+)\)\s+<(?P<url>[^>]+)>$")
+
+
+def parse(block):
+    entries = []
+    for raw in block.splitlines():
+        line = raw.strip()
+        found = LINE.match(line)
+        if found is not None:
+            entries.append(
+                {"line": line, "key": found.group("key"), "title": found.group("title"),
+                 "url": found.group("url")}
+            )
+    return entries
+```

@@ -1,0 +1,19 @@
+```python
+import re
+
+NAME = "kv_semicolon"
+LINE = re.compile(r"^@\s+id=(?P<key>[^;]+);\s+t=(?P<title>[^;]+);\s+u=(?P<url>\S+)$")
+
+
+def parse(block):
+    entries = []
+    for raw in block.splitlines():
+        line = raw.strip()
+        found = LINE.match(line)
+        if found is not None:
+            entries.append(
+                {"line": line, "key": found.group("key"), "title": found.group("title"),
+                 "url": found.group("url")}
+            )
+    return entries
+```

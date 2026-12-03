@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standards checker overview</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --bar: #e6e3da; --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --bar: #2c3039; --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden;
+    transform-origin: center center; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 19px; font-weight: 700; margin-bottom: 12px; }
+  #brand { left: 48px; top: 34px; }
+  #caption { left: 80px; right: 80px; top: 596px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 30px; line-height: 1.3; font-weight: 500; }
+  .pill { border-radius: 999px; padding: 8px 16px; font-size: 18px; white-space: nowrap; border: 2px solid var(--line);
+    background: var(--panel); box-shadow: var(--shadow); }
+  .code { font-size: 18px; line-height: 38px; }
+  .ln { color: var(--muted); display: inline-block; width: 28px; }
+  .row { position: absolute; left: 14px; right: 14px; height: 38px; border-radius: 8px; padding: 0 8px; }
+  .node { position: absolute; border-radius: 10px; padding: 5px 8px; font-size: 14px; background: var(--blue-soft);
+    border: 2px solid var(--blue); color: var(--blue); white-space: nowrap; font-weight: 600; }
+  .chip { position: absolute; left: 14px; right: 14px; height: 34px; border-radius: 9px; padding: 0 10px; font-size: 16px;
+    line-height: 30px; border: 2px solid var(--line); background: var(--bg); white-space: nowrap; }
+  .tag { font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-left: 8px; letter-spacing: .04em; }
+  .vio { position: absolute; left: 16px; right: 16px; height: 56px; border-radius: 12px; padding: 6px 12px;
+    background: var(--red-soft); border: 2px solid var(--red); font-size: 17px; line-height: 21px; }
+  .exit { position: absolute; width: 130px; height: 92px; border-radius: 14px; border: 2px solid var(--line);
+    background: var(--bg); text-align: center; padding-top: 10px; }
+  .exit b { display: block; font-size: 36px; line-height: 40px; }
+  .exit span { font-size: 15px; color: var(--muted); }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div id="brand" class="abs label">python-standards-checker · overview · example code</div>
+
+  <!-- Source -->
+  <div id="src" class="abs card" style="left:40px; top:100px; width:290px; height:300px; padding:16px 18px;">
+    <div class="h">app.py</div>
+    <div class="mono code abs" style="left:18px; top:56px; right:8px;">
+      <div id="c1" style="white-space:nowrap"><span class="ln">1</span>import os.path</div>
+      <div id="c2" style="white-space:nowrap"><span class="ln">2</span>def load(p):</div>
+      <div id="c3" style="white-space:nowrap"><span class="ln">3</span> return p.read_text()</div>
+      <div id="c4" style="white-space:nowrap"><span class="ln">4</span>eval(expr)</div>
+    </div>
+  </div>
+  <div id="prose" class="abs pill" style="left:40px; top:430px; color:var(--muted);">standards.md: prose, read by people</div>
+
+  <!-- Parse -->
+  <div id="parse" class="abs card" style="left:365px; top:100px; width:250px; height:300px;">
+    <div class="abs h" style="left:18px; top:16px">1 · Parse</div>
+    <svg class="abs" style="left:0; top:0" width="250" height="300" viewBox="0 0 250 300" aria-hidden="true">
+      <g stroke="var(--blue)" stroke-width="2" fill="none">
+        <path d="M125 90 V110 M30 110 H212 M30 110 V130 M120 110 V130 M212 110 V130 M120 170 V190 M76 190 H166 M76 190 V208 M166 190 V208"/>
+      </g>
+    </svg>
+    <div class="node" style="left:78px; top:62px;">Module</div>
+    <div class="node" style="left:6px; top:128px;">Import</div>
+    <div class="node" style="left:66px; top:128px;">FunctionDef</div>
+    <div class="node" style="left:186px; top:128px;">Expr</div>
+    <div class="node" style="left:72px; top:188px; display:none"></div>
+    <div class="node" style="left:44px; top:208px; background:var(--teal-soft); border-color:var(--teal); color:var(--teal);">Return</div>
+    <div class="node" style="left:140px; top:208px; background:var(--teal-soft); border-color:var(--teal); color:var(--teal);">Call</div>
+    <div class="abs" style="left:18px; right:18px; top:258px; font-size:15px; color:var(--muted);">ast.parse, no regex over text</div>
+  </div>
+
+  <!-- Rules -->
+  <div id="rules" class="abs card" style="left:650px; top:100px; width:300px; height:300px;">
+    <div class="abs h" style="left:18px; top:16px">2 · Rules (visitors)</div>
+    <div id="r0" class="chip mono" style="top:56px">os-path</div>
+    <div id="r1" class="chip mono" style="top:96px">path-encoding</div>
+    <div id="r2" class="chip mono" style="top:136px">metaprogramming</div>
+    <div id="r3" class="chip mono" style="top:176px">fn-length</div>
+    <div id="r4" class="chip mono" style="top:216px">relative-import</div>
+    <div id="r5" class="abs" style="left:18px; top:258px; font-size:15px; color:var(--muted);">11 rules: 10 original, 1 example-only</div>
+  </div>
+
+  <!-- Violations -->
+  <div id="vios" class="abs card" style="left:985px; top:100px; width:255px; height:300px;">
+    <div class="abs h" style="left:16px; top:16px">Violations</div>
+    <div id="v0" class="vio" style="top:56px"><b class="mono">os-path</b><br><span style="color:var(--muted)">line 1 · warning</span></div>
+    <div id="v1" class="vio" style="top:122px"><b class="mono">path-encoding</b><br><span style="color:var(--muted)">line 3 · warning</span></div>
+    <div id="v2" class="vio" style="top:188px"><b class="mono">metaprogramming</b><br><span style="color:var(--muted)">line 4 · error</span></div>
+  </div>
+
+  <!-- Gate -->
+  <div id="gate" class="abs card" style="left:40px; top:455px; width:1200px; height:130px;">
+    <div class="abs h" style="left:22px; top:14px">3 · Gate (exit code)</div>
+    <div id="x0" class="exit" style="left:330px; top:18px;"><b class="mono">0</b><span>clean</span></div>
+    <div id="x1" class="exit" style="left:480px; top:18px;"><b class="mono">1</b><span>violations</span></div>
+    <div id="x2" class="exit" style="left:630px; top:18px;"><b class="mono">2</b><span>tool failure</span></div>
+    <div id="gnote" class="abs" style="left:790px; top:30px; width:390px; font-size:17px; line-height:1.4; color:var(--muted);">
+      Pre-commit or CI stops on a non-zero exit. A tool failure outranks violations.</div>
+  </div>
+
+  <div id="pk" class="abs pill mono" style="left:0; top:0; font-size:16px; border-color:var(--blue); color:var(--blue);">app.py</div>
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 17;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, { o = 1, x = 0, y = 0, s = 1 } = {}) => {
+    const el = $(id);
+    el.style.opacity = o.toFixed(3);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  };
+  const CAPTIONS = [
+    [0.0, 2.8, "Coding standards written as prose drift, and reviewers spend time re-checking them by eye."],
+    [2.8, 5.6, "Step one: parse the file into a syntax tree, so rules see structure rather than text."],
+    [5.6, 9.2, "Step two: each rule is a small visitor that walks the tree and reports where it breaks."],
+    [9.2, 12.2, "Every hit carries a position, a rule code and a severity, as text or JSON."],
+    [12.2, 15.2, "Step three: the exit code is the gate. Pre-commit and CI read nothing else."],
+    [15.2, DURATION, "Heuristics, not proof. Judgement rules stay with the reviewer."],
+  ];
+  const HITS = [ // [rule chip, source line, violation, start time]
+    ["r0", "c1", "v0", 6.1], ["r1", "c3", "v1", 7.1], ["r2", "c4", "v2", 8.1],
+  ];
+
+  function render(t) {
+    put("src", { o: E(t, 0.1, 0.7), y: lerp(14, 0, E(t, 0.1, 0.7)) });
+    put("prose", { o: E(t, 0.6, 1.2) * (1 - E(t, 2.4, 2.9)), y: lerp(10, 0, E(t, 0.6, 1.2)) });
+    put("parse", { o: E(t, 2.9, 3.5), y: lerp(14, 0, E(t, 2.9, 3.5)) });
+    put("rules", { o: E(t, 5.6, 6.2), y: lerp(14, 0, E(t, 5.6, 6.2)) });
+    put("vios", { o: E(t, 9.0, 9.6), y: lerp(14, 0, E(t, 9.0, 9.6)) });
+    put("gate", { o: E(t, 12.2, 12.8), y: lerp(14, 0, E(t, 12.2, 12.8)) });
+
+    // Packet carries the file into the parser.
+    put("pk", { o: E(t, 2.8, 3.0) * (1 - E(t, 4.4, 4.8)), x: lerp(150, 430, E(t, 3.0, 4.2)), y: lerp(300, 280, E(t, 3.0, 4.2)) });
+
+    // Rule hits.
+    HITS.forEach(([r, c, v, a], i) => {
+      const p = E(t, a, a + .4), fade = 1 - E(t, 9.4, 9.9);
+      const hot = p > .5;
+      $(r).style.borderColor = hot ? "var(--red)" : "var(--line)";
+      $(r).style.background = hot ? "var(--red-soft)" : "var(--bg)";
+      $(c).style.background = hot ? "var(--red-soft)" : "transparent";
+      $(c).style.borderRadius = "6px";
+      put(v, { o: E(t, a + .4, a + .8) * 1, y: lerp(10, 0, E(t, a + .4, a + .8)) });
+    });
+    ["r3", "r4"].forEach(r => { $(r).style.opacity = 0.55; });
+    $("r5").style.opacity = E(t, 8.6, 9.0).toFixed(3);
+
+    // Exit codes: exit 1 lit.
+    const lit = E(t, 13.0, 13.5);
+    const set = (id, col, soft, on) => {
+      $(id).style.borderColor = on ? col : "var(--line)";
+      $(id).style.background = on ? soft : "var(--bg)";
+      $(id).style.opacity = on ? 1 : 0.6;
+    };
+    set("x0", "var(--ok)", "var(--teal-soft)", false);
+    set("x1", "var(--red)", "var(--red-soft)", lit > .5);
+    set("x2", "var(--amber)", "var(--amber-soft)", false);
+    if (t > 14.2) { set("x2", "var(--amber)", "var(--amber-soft)", false); }
+
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    $("caption").style.opacity = Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1])).toFixed(3);
+    if (cap === CAPTIONS[CAPTIONS.length - 1]) $("caption").style.opacity = E(t, cap[0], cap[0] + .35).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

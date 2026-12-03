@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streaming segmentation overview</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --bar: #e6e3da; --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --bar: #2c3039; --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden;
+    transform-origin: center center; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  #brand { left: 48px; top: 34px; }
+  #caption { left: 80px; right: 80px; top: 596px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 30px; line-height: 1.3; font-weight: 500; }
+  .pill { border-radius: 999px; padding: 9px 18px; font-size: 19px; white-space: nowrap; border: 2px solid var(--line);
+    background: var(--panel); box-shadow: var(--shadow); }
+  .sumcard { width: 340px; height: 220px; padding: 26px 28px; }
+  .sumcard h3 { margin: 6px 0 10px; font-size: 26px; }
+  .sumcard p { margin: 0; font-size: 20px; line-height: 1.4; color: var(--muted); }
+  .chip { height: 16px; border-radius: 5px; margin: 0 0 9px 0; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div id="brand" class="abs label">streaming segmentation · overview</div>
+
+  <!-- The image, drawn as a grid of pixels -->
+  <div id="imgwrap" class="abs card" style="left:56px; top:96px; width:744px; height:470px; padding:20px;">
+    <div class="label" style="margin-bottom:12px;">Image</div>
+    <svg id="grid" width="704" height="396" viewBox="0 0 704 396" aria-hidden="true"></svg>
+  </div>
+  <div id="scan" class="abs" style="left:76px; width:704px; height:132px; top:0; border:3px solid var(--blue);
+    border-radius:6px; background:transparent;"></div>
+
+  <!-- Disk -->
+  <div id="disk" class="abs card" style="left:850px; top:96px; width:374px; height:470px; padding:20px 24px;">
+    <div style="display:flex; align-items:center; gap:12px;">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+        <ellipse cx="17" cy="8" rx="13" ry="5" fill="none" stroke="var(--teal)" stroke-width="2.5"/>
+        <path d="M4 8 V26 C4 29 10 31 17 31 C24 31 30 29 30 26 V8" fill="none" stroke="var(--teal)" stroke-width="2.5"/>
+        <path d="M4 17 C4 20 10 22 17 22 C24 22 30 20 30 17" fill="none" stroke="var(--teal)" stroke-width="2.5"/>
+      </svg>
+      <div style="font-size:22px; font-weight:700;">On disk</div>
+    </div>
+    <div id="piles" style="margin-top:22px;"></div>
+    <div id="sorted" class="abs" style="left:24px; right:24px; top:92px; bottom:20px;">
+      <div class="label" style="margin-bottom:12px; color:var(--teal)">One sorted list</div>
+      <div id="sortbars"></div>
+    </div>
+  </div>
+  <div id="ram" class="abs pill" style="left:850px; top:44px; font-size:17px; border-color:var(--blue); color:var(--blue); font-weight:600;">
+    Image pixels in memory: one strip at a time
+  </div>
+
+  <!-- Summary -->
+  <div id="sum" class="abs" style="left:0; right:0; top:130px; display:flex; justify-content:center; gap:36px;">
+    <div id="s1" class="card sumcard"><div class="label" style="color:var(--blue)">Strips</div>
+      <h3>Strip-sized reads</h3><p>Only one strip of the image pixels is read at a time.</p></div>
+    <div id="s2" class="card sumcard"><div class="label" style="color:var(--teal)">One global order</div>
+      <h3>Same algorithm</h3><p>Identical in the example; slightly different, negligibly, in production.</p></div>
+    <div id="s3" class="card sumcard"><div class="label" style="color:var(--amber)">Majority vote</div>
+      <h3>Clean edges</h3><p>Stray pixels join the region around them.</p></div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const D = /*DATA*/{"h":18,"w":32,"values":[18.5,19.5,19.0,20.5,17.5,19.0,18.0,19.5,17.0,18.5,19.0,17.5,20.0,19.0,20.0,20.0,18.0,18.5,28.0,28.5,29.0,27.5,27.5,27.5,27.5,28.0,28.0,30.0,27.5,28.0,28.5,27.0,19.0,19.0,20.0,18.0,20.5,19.0,19.5,20.0,20.0,20.0,19.5,19.0,19.5,18.5,20.5,18.5,18.0,21.0,19.0,27.0,30.0,28.0,29.0,27.5,28.0,26.5,26.5,27.5,28.0,29.0,30.5,27.5,20.5,19.0,19.5,18.0,18.0,18.5,18.5,19.5,19.0,20.5,19.5,19.5,20.5,20.0,19.5,19.5,19.5,20.5,20.0,28.5,29.0,28.0,29.0,27.0,29.5,28.5,28.5,29.0,28.5,28.0,29.5,28.5,19.0,20.0,18.0,21.0,19.5,19.5,21.5,21.5,19.5,20.0,20.5,21.0,19.5,19.5,20.5,20.0,20.5,20.0,18.5,19.0,26.0,28.5,29.5,27.5,29.5,29.5,28.5,28.5,28.5,28.0,28.5,28.5,20.5,20.5,19.0,20.5,19.0,19.5,20.0,19.5,19.5,20.0,19.5,19.0,19.5,20.5,19.5,21.5,20.0,17.0,19.5,21.5,13.0,12.5,12.5,30.0,29.5,29.5,29.0,30.0,29.5,27.5,29.5,29.0,30.5,20.5,20.0,17.5,21.5,21.0,20.0,19.5,20.0,19.0,20.0,19.5,19.5,19.0,19.5,21.0,21.0,20.5,20.0,19.0,20.5,14.5,12.0,14.5,11.5,28.5,29.0,27.5,27.5,29.0,29.5,28.5,32.0,30.0,32.0,30.5,20.5,20.5,20.5,22.0,22.0,20.5,20.0,19.0,19.5,20.0,20.0,20.0,8.0,8.5,7.0,7.0,9.0,14.0,13.0,14.5,13.0,13.0,12.0,30.0,29.0,30.0,29.5,29.0,31.0,32.0,30.5,30.5,31.0,31.5,31.5,22.0,20.0,21.5,19.5,21.0,20.5,10.0,9.0,8.0,9.0,8.5,8.0,8.0,7.5,10.5,14.0,14.5,12.5,12.5,13.5,13.5,14.5,12.5,30.0,30.5,30.0,32.0,30.0,31.5,31.5,32.5,30.5,31.0,32.0,19.5,20.5,7.5,8.0,9.0,9.0,11.0,9.5,9.5,8.5,8.0,8.5,6.5,10.0,13.0,13.0,13.5,14.5,15.0,13.5,14.0,13.5,13.0,31.5,31.0,30.0,32.0,30.0,31.5,30.0,30.5,30.5,32.0,30.0,8.5,10.0,8.0,8.5,9.0,8.0,9.0,8.0,9.0,8.5,7.5,10.0,23.5,13.5,13.0,13.5,14.0,14.0,15.0,13.0,13.5,32.5,31.5,31.5,33.0,31.5,32.0,31.5,33.0,32.5,30.5,32.0,30.5,9.5,9.5,8.5,8.5,7.0,9.5,8.5,8.5,9.5,8.0,8.0,8.0,22.5,16.5,14.0,14.0,15.0,11.5,14.0,14.0,30.5,32.0,29.5,31.5,32.5,29.5,30.0,31.5,31.5,31.0,31.5,31.5,30.0,8.5,7.5,7.0,6.5,9.5,8.5,10.5,7.5,8.5,9.0,8.5,24.0,23.5,23.0,12.0,13.5,15.5,15.0,15.5,31.0,31.5,31.0,32.0,31.5,32.0,33.0,31.0,32.0,30.5,32.5,31.0,31.5,31.5,10.5,9.0,8.5,8.0,9.0,8.0,8.5,9.0,9.5,23.0,24.5,25.5,22.5,25.0,16.5,14.0,15.0,13.0,32.0,31.5,32.0,31.0,31.0,31.5,31.0,31.0,31.5,30.5,31.5,32.0,29.5,32.0,8.5,8.0,30.0,30.5,30.5,31.5,30.0,32.0,30.5,24.5,25.0,23.0,25.0,26.0,23.5,15.0,14.5,14.5,32.0,31.5,32.5,33.0,32.0,33.5,33.0,32.5,31.5,33.5,33.0,30.0,31.0,31.5,32.5,32.5,31.5,32.0,32.0,30.5,32.0,31.5,32.0,31.5,23.0,23.5,24.0,24.5,24.0,25.0,14.5,13.5,32.0,32.0,32.0,33.5,32.5,33.0,33.0,32.0,33.0,32.0,32.5,31.5,32.5,32.0,32.0,33.5,34.0,32.5,32.0,32.5,32.0,31.0,31.5,31.5,24.0,25.5,24.0,24.0,25.0,24.0,23.5,23.5,33.0,32.5,32.5,32.0,31.5,33.0,31.0,32.0,31.0,32.0,32.5,33.5,30.0,33.5,31.0,32.0,32.5,31.5,32.0,32.5,32.0,31.5,32.0,32.0,23.0,26.0,25.0,22.5,24.0,26.0,26.0,25.0,31.0,32.5,33.5,33.0,32.5,32.0,33.5,32.5,33.0,33.0,34.0,33.0,33.0,30.5,33.0,33.0,32.0,30.0,31.5,32.0,34.0,32.5,33.0,33.0,26.0,24.0,24.0,23.5,24.5,24.5,25.0,24.0],"merges":[[458,489],[108,109],[57,58],[451,484],[301,302],[538,569],[353,385],[347,348],[80,113],[282,315],[122,153],[355,387],[171,172],[488,489],[416,449],[293,326],[280,281],[355,388],[389,422],[418,449],[49,81],[92,93],[318,319],[454,486],[122,123],[359,392],[395,427],[104,137],[46,77],[475,508],[513,545],[391,423],[96,97],[316,348],[172,173],[67,68],[329,361],[91,124],[126,127],[114,146],[468,469],[139,171],[307,338],[518,519],[512,513],[156,189],[274,306],[339,340],[77,109],[74,75],[442,475],[324,355],[388,389],[497,528],[459,460],[1,33],[136,169],[450,482],[192,224],[458,490],[138,170],[56,87],[87,119],[38,70],[460,461],[532,563],[33,66],[315,316],[14,46],[77,78],[40,72],[441,473],[498,499],[137,170],[522,523],[305,337],[541,542],[99,131],[515,548],[382,383],[228,229],[548,549],[53,85],[29,60],[391,424],[476,507],[260,293],[23,24],[482,515],[167,168],[470,501],[262,294],[277,309],[524,557],[493,494],[210,211],[408,441],[73,105],[171,203],[484,517],[213,246],[39,71],[278,310],[53,54],[491,492],[531,563],[453,485],[28,59],[32,33],[12,44],[337,369],[13,45],[455,487],[111,112],[381,414],[81,112],[469,502],[106,107],[102,103],[193,194],[387,419],[316,317],[225,257],[75,108],[394,426],[359,360],[2,34],[157,188],[409,442],[248,249],[190,223],[141,142],[138,169],[276,277],[540,572],[55,87],[275,276],[120,121],[513,514],[509,540],[411,444],[392,424],[462,463],[22,55],[337,370],[468,501],[480,481],[361,393],[257,288],[295,296],[110,111],[34,65],[445,478],[134,167],[125,157],[269,270],[240,273],[158,159],[551,552],[364,397],[26,59],[434,435],[134,166],[101,132],[71,104],[39,72],[336,367],[182,214],[339,370],[500,533],[517,548],[95,127],[104,135],[402,403],[173,204],[313,314],[41,74],[565,566],[322,353],[139,140],[487,488],[284,317],[352,384],[321,353],[79,80],[325,326],[159,191],[527,528],[288,321],[247,279],[123,156],[112,144],[527,558],[291,324],[110,142],[525,556],[474,506],[84,85],[108,141],[499,532],[12,13],[330,363],[1,2],[390,421],[258,290],[372,373],[17,49],[5,6],[472,505],[357,358],[419,420],[421,422],[28,60],[24,25],[91,92],[448,481],[367,368],[37,38],[413,446],[494,525],[22,23],[244,275],[504,536],[465,466],[519,520],[164,165],[41,72],[489,521],[100,101],[474,507],[338,369],[504,537],[135,167],[486,517],[417,418],[498,530],[132,133],[448,449],[482,513],[97,130],[440,472],[68,69],[73,106],[363,396],[202,234],[382,414],[409,440],[242,243],[241,274],[403,404],[242,275],[282,313],[3,34],[476,509],[158,189],[260,291],[222,223],[356,389],[307,308],[66,98],[35,67],[362,395],[573,574],[215,247],[7,38],[453,454],[54,86],[141,174],[89,90],[170,202],[444,477],[240,272],[341,372],[289,322],[525,558],[148,180],[163,164],[274,307],[301,334],[285,316],[475,506],[424,425],[227,258],[387,418],[533,534],[259,292],[435,436],[189,222],[154,155],[131,132],[21,22],[380,381],[234,266],[123,124],[393,425],[259,260],[76,108],[493,526],[455,456],[327,328],[224,257],[226,258],[457,490],[4,5],[113,114],[529,560],[382,413],[121,154],[200,233],[9,10],[294,295],[300,333],[396,428],[105,137],[326,359],[529,530],[275,306],[492,493],[346,379],[491,524],[495,496],[539,571],[93,126],[308,341],[450,481],[353,386],[353,384],[499,500],[109,140],[92,125],[291,322],[36,37],[250,282],[318,349],[543,574],[506,538],[270,303],[197,198],[317,350],[20,52],[433,434],[145,176],[78,79],[347,380],[29,30],[502,533],[487,518],[37,69],[550,551],[522,553],[268,300],[331,364],[516,549],[64,97],[65,96],[529,562],[123,154],[558,559],[286,287],[362,394],[273,305],[90,91],[299,332],[342,373],[144,175],[178,179],[546,547],[302,303],[328,360],[16,48],[10,43],[60,92],[82,115],[15,46],[541,574],[283,316],[62,94],[41,42],[47,48],[452,484],[467,468],[88,89],[427,460],[44,75],[3,36],[177,178],[552,553],[505,537],[490,523],[133,134],[514,547],[451,483],[42,43],[205,206],[350,351],[61,94],[323,356],[497,498],[523,556],[304,335],[319,350],[296,329],[4,35],[216,247],[415,447],[25,26],[517,550],[24,57],[114,147],[187,188],[70,101],[441,474],[443,475],[30,61],[334,335],[465,498],[401,402],[361,362],[260,261],[226,259],[334,366],[543,575],[245,278],[304,305],[370,371],[522,555],[554,555],[534,567],[213,214],[20,53],[570,571],[532,565],[503,535],[320,321],[248,281],[212,245],[0,32],[247,280],[102,134],[414,447],[199,200],[168,201],[30,63],[342,374],[428,461],[224,256],[281,314],[335,336],[165,166],[148,179],[47,79],[569,570],[21,53],[495,528],[143,175],[572,573],[271,272],[10,11],[326,358],[214,247],[354,386],[239,271],[412,445],[366,399],[198,199],[332,365],[251,252],[404,405],[564,565],[8,9],[201,233],[510,511],[410,441],[477,510],[238,239],[31,63],[446,479],[436,437],[437,438],[145,177],[269,300],[343,375],[429,462],[19,20],[377,410],[298,331],[220,221],[400,401],[209,210],[27,60],[50,82],[119,152],[439,472],[471,503],[232,265],[51,83],[188,221],[117,118],[218,251],[230,263],[183,184],[149,180],[430,431],[229,230],[129,162],[18,51],[310,343],[128,129],[252,253],[206,207],[205,236],[263,264],[344,345],[149,181],[376,407],[264,297],[150,183],[208,209],[211,212],[311,312],[235,236],[160,193],[375,406],[378,411],[128,161],[405,406],[149,150],[116,117],[365,398],[186,219],[118,151],[194,195],[83,116],[311,344],[231,232],[254,255],[253,286],[184,217],[345,346],[379,412],[195,228],[176,207],[463,464],[217,218],[185,186],[398,431],[267,299],[344,376],[115,116],[265,298],[345,378],[397,429],[561,562],[97,129],[502,535],[544,545],[196,197],[536,568],[186,187],[438,439],[237,238],[222,255],[267,268],[432,433]],"labels":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,2,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,2,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,3,3,3,1,2,2,2,2,2,2,2,2,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,3,3,3,5,3,3,2,2,2,2,2,2,2,6,4,4,4,0,0,0,0,0,0,0,0,0,3,3,3,7,7,7,7,7,5,5,5,5,3,3,2,2,2,2,2,6,6,6,6,4,4,4,8,8,0,0,3,3,9,9,9,9,9,9,9,9,7,5,5,5,5,5,3,3,3,2,2,6,6,6,6,6,6,6,4,4,8,0,9,9,9,9,9,9,9,9,9,9,9,7,5,5,5,5,5,5,5,3,3,6,6,6,6,6,6,6,6,6,4,8,9,9,9,9,9,9,9,9,9,9,9,7,10,10,5,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,8,9,9,9,9,9,9,9,9,9,9,9,7,10,10,10,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,8,9,9,9,9,9,9,9,9,9,9,7,10,11,10,10,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,6,8,9,9,7,7,7,7,7,7,7,10,11,11,11,10,10,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,6,8,9,9,11,11,11,11,11,11,11,11,11,11,11,11,10,10,5,5,6,6,6,6,6,6,6,6,6,6,6,6,6,6,8,8,8,6,6,6,6,6,6,6,11,11,11,11,11,10,10,5,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,11,11,11,11,11,11,10,10,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,11,11,11,11,11,11,11,11,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,11,11,11,11,11,11,11,11],"smoothed":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,2,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,3,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,3,3,3,5,5,3,2,2,2,2,2,2,2,6,6,4,0,0,0,0,0,0,0,0,0,0,0,3,3,3,7,7,7,7,5,5,5,5,5,2,2,2,2,2,2,6,6,6,6,6,4,4,0,0,0,0,0,9,9,9,9,9,9,9,9,9,7,5,5,5,5,5,5,3,2,2,2,6,6,6,6,6,6,6,6,4,8,0,9,9,9,9,9,9,9,9,9,9,9,7,5,5,5,5,5,5,5,5,3,6,6,6,6,6,6,6,6,6,6,8,9,9,9,9,9,9,9,9,9,9,9,9,10,10,5,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,8,9,9,9,9,9,9,9,9,9,9,9,10,10,10,10,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,8,9,9,9,9,9,9,9,9,9,9,7,10,10,10,10,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,6,9,9,9,9,7,7,7,7,7,7,11,11,11,11,10,10,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,6,6,9,9,11,11,11,11,11,11,11,11,11,11,11,11,10,10,5,5,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,8,6,6,6,6,6,6,6,11,11,11,11,11,11,10,10,5,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,11,11,11,11,11,11,10,10,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,11,11,11,11,11,11,11,11,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,11,11,11,11,11,11,11,11]}/*END*/;
+  const DURATION = 16.5;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, { o = 1, x = 0, y = 0, s = 1 } = {}) => {
+    const el = typeof id === "string" ? $(id) : id;
+    el.style.opacity = o.toFixed(3);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  };
+
+  const CAPTIONS = [
+    [0.0, 2.6, "A large aerial image can be far bigger than the memory you have."],
+    [2.6, 5.6, "So it is read in strips. Each strip lists how different each pixel is from its neighbours."],
+    [5.6, 7.6, "Those lists go to disk, then are merged into one list: most similar pairs first."],
+    [7.6, 11.4, "Walking that list, similar neighbours join up and regions grow."],
+    [11.4, 13.7, "A majority vote then tidies ragged, single-pixel edges."],
+    [13.7, DURATION, "Same algorithm as doing it all at once, with a fraction of the memory. Output differed only slightly in production."],
+  ];
+
+  // Region colours: mid-tone hues that read on light and dark backgrounds.
+  const HUES = [168, 32, 215, 350, 95, 270, 190, 55, 310, 125, 0, 240];
+  const colour = l => `hsl(${HUES[l % HUES.length]}, 52%, 52%)`;
+  const W = D.w, H = D.h, N = W * H, C = 22;
+  const vmin = Math.min(...D.values), vmax = Math.max(...D.values);
+  const grey = v => { const g = Math.round(lerp(70, 205, (v - vmin) / (vmax - vmin))); return `rgb(${g},${g},${g})`; };
+
+  const svg = $("grid"), NS = "http://www.w3.org/2000/svg", cells = [];
+  for (let i = 0; i < N; i++) {
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", (i % W) * C + 1); r.setAttribute("y", Math.floor(i / W) * C + 1);
+    r.setAttribute("width", C - 2); r.setAttribute("height", C - 2); r.setAttribute("rx", 3);
+    svg.appendChild(r); cells.push(r);
+  }
+  // Disk piles: one per strip of six rows.
+  const STRIPS = H / 6;
+  for (let s = 0; s < STRIPS; s++) {
+    const p = document.createElement("div");
+    p.id = "pile" + s; p.style.cssText = "display:flex; gap:6px; align-items:center; margin-bottom:22px;";
+    p.innerHTML = `<div class="mono" style="width:78px; font-size:16px; color:var(--muted)">strip ${s + 1}</div>` +
+      Array.from({ length: 9 }, (_, k) => `<div style="width:20px; height:${28 + ((s * 7 + k * 5) % 22)}px; border-radius:4px; background:var(--blue-soft); border:1.5px solid var(--blue)"></div>`).join("");
+    $("piles").appendChild(p);
+  }
+  const bars = $("sortbars");
+  for (let k = 0; k < 13; k++) {
+    const b = document.createElement("div");
+    b.className = "chip"; b.style.width = (22 + k * 5.5) + "%"; b.style.background = "var(--teal)";
+    b.style.opacity = (1 - k * .05).toFixed(2);
+    bars.appendChild(b);
+  }
+
+  // Replay the real merge sequence with a tiny union-find.
+  function components(count) {
+    const parent = Array.from({ length: N }, (_, i) => i), size = new Array(N).fill(1);
+    const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    for (let k = 0; k < count; k++) {
+      let a = find(D.merges[k][0]), b = find(D.merges[k][1]);
+      if (a === b) continue;
+      if (size[a] < size[b]) [a, b] = [b, a];
+      parent[b] = a; size[a] += size[b];
+    }
+    return i => size[find(i)];
+  }
+
+  function render(t) {
+    const out = 1 - E(t, 13.5, 14.1);
+    put("imgwrap", { o: E(t, 0.1, 0.8) * out, y: lerp(14, 0, E(t, 0.1, 0.8)) });
+    put("disk", { o: E(t, 2.6, 3.2) * out, y: lerp(14, 0, E(t, 2.6, 3.2)) });
+    put("ram", { o: E(t, 2.9, 3.4) * (1 - E(t, 7.4, 7.9)) * out });
+
+    // Strip scanner: three passes, 0.9 s each.
+    const sp = seg(t, 2.8, 5.5) * STRIPS, si = Math.min(STRIPS - 1, Math.floor(sp));
+    put("scan", { o: (t > 2.8 && t < 5.6 ? 1 : 0) * out, y: 145 + si * 132 });
+    for (let s = 0; s < STRIPS; s++) {
+      const p = E(t, 3.0 + s * .9, 3.5 + s * .9) * (1 - E(t, 5.8, 6.4));
+      put("pile" + s, { o: p, x: lerp(-30, 0, p) });
+    }
+    put("sorted", { o: E(t, 6.2, 6.9) * out });
+    [...bars.children].forEach((b, k) => { b.style.transform = `scaleX(${E(t, 6.3 + k * .05, 6.9 + k * .05).toFixed(3)})`; b.style.transformOrigin = "left"; });
+
+    // Pixels: grey until merged; then the colour of the region they end up in.
+    const mergeP = E(t, 7.8, 11.2);
+    const sizeOf = components(Math.round(mergeP * D.merges.length));
+    const smooth = E(t, 11.6, 12.6);
+    for (let i = 0; i < N; i++) {
+      const joined = sizeOf(i) > 1 && mergeP > 0;
+      const lab = smooth > .5 ? D.smoothed[i] : D.labels[i];
+      cells[i].setAttribute("fill", joined ? colour(lab) : grey(D.values[i]));
+      const changed = D.smoothed[i] !== D.labels[i];
+      cells[i].setAttribute("stroke", changed && t > 11.4 && t < 13.2 ? "var(--ink)" : "none");
+      cells[i].setAttribute("stroke-width", 2);
+    }
+
+    put("sum", { o: E(t, 13.9, 14.4) });
+    ["s1", "s2", "s3"].forEach((id, i) => {
+      const p = E(t, 14.0 + i * .25, 14.6 + i * .25);
+      put(id, { o: p, y: lerp(24, 0, p) });
+    });
+
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    const last = cap === CAPTIONS[CAPTIONS.length - 1];
+    $("caption").style.opacity = (last ? E(t, cap[0], cap[0] + .35) : Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1]))).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    const s = Math.min(vp.width / 1280, vp.height / 720);
+    $("stage").style.transform = `scale(${s})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

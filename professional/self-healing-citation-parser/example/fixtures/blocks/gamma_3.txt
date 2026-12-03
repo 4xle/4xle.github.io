@@ -1,0 +1,5 @@
+Bibliography
+@ id=31; t=Tool sharpening basics; u=https://docs.example/sharpening
+@ id=32; t=Wood ash uses; u=https://papers.test/wood-ash
+@ id=33; t=Rainwater first flush; u=https://docs.example/first-flush
+@ id=34; t=Seed tape making; u=https://notes.invalid/seed-tape

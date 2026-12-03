@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spatial skeletons internals</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 19px; font-weight: 700; }
+  #brand { left: 48px; top: 34px; }
+  #caption { left: 80px; right: 80px; top: 604px; height: 84px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 29px; line-height: 1.3; font-weight: 500; }
+  .pill { border-radius: 999px; padding: 8px 16px; font-size: 18px; white-space: nowrap; border: 2px solid var(--line);
+    background: var(--panel); box-shadow: var(--shadow); }
+  .word { font-size: 30px; letter-spacing: .02em; white-space: nowrap; }
+  .note { font-size: 17px; color: var(--muted); line-height: 1.4; }
+  .scene { position: absolute; left: 40px; top: 90px; width: 1200px; height: 490px; opacity: 0; }
+  .tcell { position: absolute; width: 74px; height: 56px; border-radius: 10px; border: 2px solid var(--line); background: var(--bg);
+    text-align: center; line-height: 52px; font-size: 20px; font-weight: 700; }
+  .tok { display: inline-block; padding: 6px 12px; border-radius: 8px; border: 2px solid var(--line); background: var(--bg); margin-right: 8px; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div id="brand" class="abs label">spatial-word-skeletons · internals · example run, synthetic data</div>
+
+  <!-- Scene 1: building a word -->
+  <div id="s1" class="scene">
+    <div class="card abs" style="left:0; top:0; width:1200px; height:490px;"></div>
+    <div class="abs h" style="left:24px; top:16px">1 · A word is nested grid cells</div>
+    <svg class="abs" style="left:0; top:0" width="1200" height="490" aria-label="Three nested ten by ten grids">
+      <g id="g1"></g><g id="g2"></g><g id="g3"></g>
+      <g stroke="var(--muted)" stroke-width="2.5" fill="none"><path id="ar1" d="M352 190 H398"/><path id="ar2" d="M692 190 H738"/></g>
+    </svg>
+    <div id="w1" class="abs label" style="left:50px; top:66px;">chunk 1 · x=4, y=1 → 14</div>
+    <div id="w2" class="abs label" style="left:410px; top:66px;">chunk 2 · x=2, y=7 → 72</div>
+    <div id="w3" class="abs label" style="left:750px; top:66px;">chunk 3 · x=1, y=0 → 01</div>
+    <div class="abs mono word" style="left:50px; top:390px;"><span id="wd">14.72.01</span><span id="wd2" style="color:var(--muted)">.87.30.38</span></div>
+    <div class="abs note" style="left:50px; top:436px; width:1100px;">Six chunks, one decimal digit of x and one of y each, written y then x. Six decimal digits per axis is 10^6 units. Sorting words sorts points along a Z-order curve.</div>
+  </div>
+
+  <!-- Scene 2: prefix and direction -->
+  <div id="s2" class="scene">
+    <div class="card abs" style="left:0; top:0; width:1200px; height:490px;"></div>
+    <div class="abs h" style="left:24px; top:16px">2 · Prefix, proximity and direction</div>
+    <div class="abs mono word" style="left:40px; top:70px; font-size:28px;">A <span class="tok"><span style="color:var(--blue)">14.72</span>.01.87.30.38</span></div>
+    <div class="abs mono word" style="left:40px; top:130px; font-size:28px;">B <span class="tok"><span style="color:var(--blue)">14.72</span>.25.01.00.00</span></div>
+    <div class="abs mono word" style="left:40px; top:190px; font-size:28px;">C <span class="tok">08.91.02.00.00.00</span></div>
+    <div id="p1" class="abs note" style="left:40px; top:250px; width:560px;"><b style="color:var(--blue)">A and B share two chunks</b>, so they sit in one small cell: close. A and C share none. A shared prefix is enough for nearness, not necessary: neighbours across a top-level grid line share nothing.</div>
+    <div id="p2" class="abs note" style="left:40px; top:370px; width:560px;"><b>Prefix-of is a containment candidate.</b> It says "this cell holds that one", not that a shape does.</div>
+    <div class="abs label" style="left:700px; top:70px;">first differing chunk: A 14 vs C 08</div>
+    <div id="tbl" class="abs" style="left:700px; top:110px; width:420px; height:240px;">
+      <div class="tcell" style="left:0;top:0">NW</div><div class="tcell" style="left:90px;top:0">N</div><div class="tcell" style="left:180px;top:0">NE</div>
+      <div class="tcell" style="left:0;top:70px">W</div><div class="tcell" style="left:90px;top:70px">·</div><div class="tcell" style="left:180px;top:70px">E</div>
+      <div class="tcell" style="left:0;top:140px">SW</div><div class="tcell" style="left:90px;top:140px">S</div><div id="se" class="tcell" style="left:180px;top:140px">SE</div>
+    </div>
+    <div id="p3" class="abs note" style="left:700px; top:366px; width:440px;">x: 4 &lt; 8 so east. y: 1 &gt; 0 so C is lower: <b>SE</b>. Only the axes that differ at that chunk are resolved; a tie leaves that axis open.</div>
+  </div>
+
+  <!-- Scene 3: row anatomy and tag -->
+  <div id="s3" class="scene">
+    <div class="card abs" style="left:0; top:0; width:1200px; height:490px;"></div>
+    <div class="abs h" style="left:24px; top:16px">3 · One row per feature, with an integrity tag</div>
+    <div class="abs mono word" style="left:40px; top:84px; font-size:34px; white-space:nowrap;">
+      <span id="r_a" class="tok">F1</span><span id="r_b" class="tok">poly</span><span id="r_c" class="tok">n=5</span><span id="r_d" class="tok">W=~</span><span id="r_e" class="tok">C=33,34,43,44</span><span id="r_f" class="tok">#e63f</span>
+    </div>
+    <div id="an" class="abs note" style="left:40px; top:160px; width:1120px; line-height:1.7;">
+      <b>F1</b> id · <b>poly</b> kind · <b>n=5</b> vertex count · <b>W=~</b> cover: longest common prefix of every vertex (empty here) · <b>C</b> occupied cells as suffixes below the cover · <b>#e63f</b> 2-byte BLAKE2b tag of the geometry.</div>
+    <div id="tg" class="abs" style="left:40px; top:270px; width:1120px;">
+      <div class="label" style="margin-bottom:12px">stale check before any expansion</div>
+      <div class="mono" style="font-size:22px; line-height:1.8;">
+        expand F1 0..3 --tag e63f <span style="color:var(--ok)">→ 3 vertices</span><br>
+        <span id="vedit" style="color:var(--muted)">(one vertex moved by 1e-4)</span><br>
+        expand F1 0..3 --tag e63f <span id="stale" style="color:var(--red)">→ error: tag does not match, skeleton is stale</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scene 4: progressive disclosure and limits -->
+  <div id="s4" class="scene">
+    <div class="card abs" style="left:0; top:0; width:1200px; height:490px;"></div>
+    <div class="abs h" style="left:24px; top:16px">4 · Ask for more only when needed</div>
+    <div id="d1" class="abs card" style="left:40px; top:70px; width:340px; height:210px; padding:16px 18px;">
+      <div class="label">1 · skeleton</div><div class="note" style="margin-top:10px; color:var(--ink)">Rows for every feature. Cheap, always fits.</div></div>
+    <div id="d2" class="abs card" style="left:430px; top:70px; width:340px; height:210px; padding:16px 18px;">
+      <div class="label">2 · expand A..B</div><div class="note" style="margin-top:10px; color:var(--ink)">Exact vertices for one range. Refused if the tag is stale.</div></div>
+    <div id="d3" class="abs card" style="left:820px; top:70px; width:340px; height:210px; padding:16px 18px;">
+      <div class="label">3 · rel A B</div><div class="note" style="margin-top:10px; color:var(--ink)">Coarse relation from two rows: direction, disjoint or candidate.</div></div>
+    <div id="lim" class="abs" style="left:40px; top:310px; width:1120px;">
+      <div class="label" style="margin-bottom:12px">what stays certain, what does not</div>
+      <div class="note" style="font-size:20px; line-height:1.6; color:var(--ink)">
+        <b style="color:var(--ok)">Certain:</b> disjoint, from exact integer cell tests; direction on every resolved axis.<br>
+        <b style="color:var(--amber)">Candidate only:</b> not disjoint, cover nesting, shared prefix as nearness.<br>
+        <b style="color:var(--red)">Out of reach:</b> area, exact distance, true intersection, holes and multi-part shapes.</div>
+    </div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 24;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const CAPTIONS = [
+    [0.0, 6.0, "Each chunk picks one cell of a 10 by 10 grid. The next chunk picks a cell inside it."],
+    [6.0, 12.0, "Compare two words from the left: shared chunks mean a shared small cell, and the first difference gives a direction."],
+    [12.0, 18.0, "A shape becomes one short row. The tag lets the agent notice the file changed since the skeleton was made."],
+    [18.0, DURATION, "Disclosure is progressive, and the limits are stated: only disjoint is certain."],
+  ];
+  const SCENES = [[0.0, 6.0, "s1"], [6.0, 12.0, "s2"], [12.0, 18.0, "s3"], [18.0, DURATION, "s4"]];
+
+  const NS = "http://www.w3.org/2000/svg";
+  const SIZE = 300;
+  // Three grids: x offset and the chosen cell (cx, cy) per level; dot is filled in below.
+  const LEVELS = [
+    { g: "g1", ox: 50, cx: 4, cy: 1, dot: [0, 0] },
+    { g: "g2", ox: 400, cx: 2, cy: 7, dot: [0, 0] },
+    { g: "g3", ox: 750, cx: 1, cy: 0, dot: [0, 0] },
+  ];
+  // Point is x=42.1708, y=17.0833 on a 0..100 square: fractional position inside each chosen cell.
+  const frac = (v, d) => { let f = v / 100; for (let i = 0; i < d; i++) f = (f * 10) % 1; return f; };
+  const px = 42.1708, py = 17.0833;
+  LEVELS.forEach((L, i) => {
+    L.dot = [frac(px, i + 1), frac(py, i + 1)];
+    const g = $(L.g);
+    const top = 100, step = 30;
+    for (let k = 0; k <= 10; k++) {
+      g.insertAdjacentHTML("beforeend", `<line x1="${L.ox + k * step}" y1="${top}" x2="${L.ox + k * step}" y2="${top + SIZE}" stroke="var(--line)"/><line x1="${L.ox}" y1="${top + k * step}" x2="${L.ox + SIZE}" y2="${top + k * step}" stroke="var(--line)"/>`);
+    }
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", L.ox + L.cx * step); r.setAttribute("y", top + (9 - L.cy) * step);
+    r.setAttribute("width", step); r.setAttribute("height", step);
+    r.setAttribute("fill", "var(--blue-soft)"); r.setAttribute("stroke", "var(--blue)"); r.setAttribute("stroke-width", 3); r.id = "cell" + i;
+    g.appendChild(r);
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", L.ox + (L.cx + L.dot[0]) * step); c.setAttribute("cy", top + (9 - L.cy + 1 - L.dot[1]) * step);
+    c.setAttribute("r", 6); c.setAttribute("fill", "var(--red)"); c.id = "dot" + i;
+    g.appendChild(c);
+  });
+
+  function show(id, o, dy = 0) { const el = $(id); el.style.opacity = o.toFixed(3); el.style.transform = `translateY(${dy.toFixed(1)}px)`; }
+
+  function render(t) {
+    SCENES.forEach(([a, b, id]) => {
+      const last = id === "s4";
+      const o = Math.min(E(t, a, a + 0.5), last ? 1 : 1 - E(t, b - 0.4, b));
+      show(id, o, lerp(12, 0, E(t, a, a + 0.5)));
+    });
+    // Scene 1 reveals three levels in turn.
+    [0, 1, 2].forEach(i => {
+      const at = 0.5 + i * 1.5, p = E(t, at, at + 0.7);
+      $("g" + (i + 1)).style.opacity = p.toFixed(3);
+      $("w" + (i + 1)).style.opacity = p.toFixed(3);
+      if (i < 2) { const ar = $("ar" + (i + 1)); ar.style.opacity = E(t, at + 0.8, at + 1.3).toFixed(3); }
+    });
+    $("wd").style.opacity = E(t, 1.0, 1.6).toFixed(3);
+    $("wd2").style.opacity = E(t, 4.4, 5.0).toFixed(3);
+    // Scene 2.
+    $("p1").style.opacity = E(t, 7.0, 7.6).toFixed(3);
+    $("p2").style.opacity = E(t, 8.6, 9.2).toFixed(3);
+    $("tbl").style.opacity = E(t, 9.4, 10.0).toFixed(3);
+    const se = E(t, 10.0, 10.5) > .5;
+    $("se").style.borderColor = se ? "var(--blue)" : "var(--line)";
+    $("se").style.background = se ? "var(--blue-soft)" : "var(--bg)";
+    $("p3").style.opacity = E(t, 10.2, 10.8).toFixed(3);
+    // Scene 3.
+    ["r_a", "r_b", "r_c", "r_d", "r_e", "r_f"].forEach((id, i) => { $(id).style.opacity = E(t, 12.3 + i * 0.25, 12.8 + i * 0.25).toFixed(3); });
+    $("an").style.opacity = E(t, 14.2, 14.8).toFixed(3);
+    $("tg").style.opacity = E(t, 15.0, 15.6).toFixed(3);
+    $("vedit").style.opacity = E(t, 16.0, 16.5).toFixed(3);
+    $("stale").style.opacity = E(t, 16.6, 17.1).toFixed(3);
+    // Scene 4.
+    $("d1").style.opacity = E(t, 18.3, 18.9).toFixed(3);
+    $("d2").style.opacity = E(t, 19.3, 19.9).toFixed(3);
+    $("d3").style.opacity = E(t, 20.3, 20.9).toFixed(3);
+    $("lim").style.opacity = E(t, 21.6, 22.2).toFixed(3);
+
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    $("caption").style.opacity = (cap === CAPTIONS[CAPTIONS.length - 1]
+      ? E(t, cap[0], cap[0] + .35)
+      : Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1]))).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

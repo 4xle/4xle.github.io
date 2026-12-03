@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graph eligibility agent: overview</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1c1f26; --muted: #677083; --line: #cfd3db;
+    --agent: #3657d6; --agent-soft: rgba(54, 87, 214, .14);
+    --listing: #3657d6; --holder: #7a4fd0; --rule: #4d5566;
+    --pass: #2b8a3e; --fail: #d1323a; --unknown: #c98a00;
+    --pass-soft: #e6f4ea; --fail-soft: #fbe9ea; --unknown-soft: #fdf3dc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121419; --panel: #1b1e25; --ink: #eceef3; --muted: #9aa2b3; --line: #3a404c;
+      --agent: #7d97ff; --agent-soft: rgba(125, 151, 255, .18);
+      --listing: #7d97ff; --holder: #b394f5; --rule: #aab2c2;
+      --pass: #5cc46f; --fail: #ff6b70; --unknown: #f2b632;
+      --pass-soft: #19301f; --fail-soft: #3a1c1f; --unknown-soft: #3a2f14;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121419; --panel: #1b1e25; --ink: #eceef3; --muted: #9aa2b3; --line: #3a404c;
+    --agent: #7d97ff; --agent-soft: rgba(125, 151, 255, .18);
+    --listing: #7d97ff; --holder: #b394f5; --rule: #aab2c2;
+    --pass: #5cc46f; --fail: #ff6b70; --unknown: #f2b632;
+    --pass-soft: #19301f; --fail-soft: #3a1c1f; --unknown-soft: #3a2f14;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink); }
+  #viewport { position: absolute; inset: 0; display: grid; place-items: center; }
+  #stage { width: 1280px; height: 720px; transform-origin: center center; position: relative; background: var(--bg); }
+  svg { display: block; }
+  .t-head { font-size: 40px; font-weight: 680; fill: var(--ink); letter-spacing: -0.4px; }
+  .t-kicker { font-size: 17px; font-weight: 600; fill: var(--agent); letter-spacing: 1.6px; }
+  .t-col { font-size: 14px; font-weight: 650; fill: var(--muted); letter-spacing: 1.4px; }
+  .t-node { font-size: 18px; font-weight: 560; fill: var(--ink); }
+  .t-card-title { font-size: 24px; font-weight: 650; fill: var(--ink); }
+  .t-card-body { font-size: 18px; fill: var(--muted); }
+  .t-chip { font-size: 16px; font-weight: 700; }
+  .t-q { font-size: 26px; font-weight: 600; fill: var(--ink); }
+  .t-qlabel { font-size: 15px; font-weight: 600; fill: var(--muted); letter-spacing: 1.2px; }
+  .t-badge { font-size: 17px; font-weight: 800; fill: #fff; }
+  .t-scale { font-size: 17px; font-weight: 650; fill: var(--ink); font-variant-numeric: tabular-nums; }
+  .t-scale-label { font-size: 13px; font-weight: 700; fill: var(--agent); letter-spacing: 1.4px; }
+  .t-hop { font-size: 17px; font-weight: 600; fill: var(--holder); }
+  .t-tool { font-size: 15px; font-weight: 600; fill: var(--ink); }
+  .t-close { font-size: 22px; fill: var(--muted); }
+  .node-rect { fill: var(--panel); stroke-width: 2; }
+  .edge { stroke: var(--line); stroke-width: 2; fill: none; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+    padding: 10px 16px; background: color-mix(in srgb, var(--panel) 88%, transparent); border-top: 1px solid var(--line);
+    font-size: 14px; color: var(--muted); }
+  #controls button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; accent-color: var(--agent); }
+  #controls output { font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage"><svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" aria-label="Animation: an AI agent walks a graph of grant rules and answers pass, fail or unknown"></svg></div></div>
+<div id="controls">
+  <button id="play" type="button">Pause</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+  <output id="clock">0.0 s</output>
+</div>
+<script>
+(() => {
+  const DURATION = 17.5;
+  const params = new URLSearchParams(location.search);
+  const RENDER = params.get("render") === "1";
+  if (RENDER) document.documentElement.classList.add("render");
+  if (params.get("theme")) document.documentElement.dataset.theme = params.get("theme");
+
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("svg");
+  const el = (tag, attrs = {}, parent = svg, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text !== undefined) n.textContent = text;
+    parent.appendChild(n);
+    return n;
+  };
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const prog = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(prog(t, a, b));
+  const lerp = (a, b, x) => a + (b - a) * x;
+  // fade in over [a, a+d], fade out over [b-d, b]
+  const window_ = (t, a, b, d = 0.35) => Math.min(E(t, a, a + d), 1 - E(t, b - d, b));
+
+  // ---------- data ----------
+  const nodes = {
+    L1: { x: 440, y: 250, w: 200, label: "Street trees", kind: "listing" },
+    L2: { x: 440, y: 400, w: 200, label: "Growing spaces", kind: "listing" },
+    L3: { x: 440, y: 550, w: 200, label: "Youth murals", kind: "listing" },
+    A1: { x: 720, y: 205, w: 210, label: "Tree planting", kind: "holder" },
+    P1: { x: 720, y: 300, w: 210, label: "Green Streets Fund", kind: "holder" },
+    A2: { x: 720, y: 400, w: 210, label: "Growing space", kind: "holder" },
+    P2: { x: 720, y: 490, w: 210, label: "Small Grants", kind: "holder" },
+    A3: { x: 720, y: 590, w: 210, label: "Mural workshop", kind: "holder" },
+    R1: { x: 1035, y: 180, w: 260, label: "5+ volunteers", kind: "rule", verdict: "pass" },
+    R2: { x: 1035, y: 245, w: 260, label: "Insured", kind: "rule", verdict: "pass" },
+    R3: { x: 1035, y: 310, w: 260, label: "In the north or east", kind: "rule", verdict: "pass" },
+    R4: { x: 1035, y: 400, w: 260, label: "Site secured", kind: "rule", verdict: "unknown" },
+    R5: { x: 1035, y: 480, w: 260, label: "Budget under 50k", kind: "rule", verdict: "pass" },
+    R6: { x: 1035, y: 560, w: 260, label: "Safeguarding policy", kind: "rule", verdict: "fail" },
+    R7: { x: 1035, y: 625, w: 260, label: "Reaches 10+ under-18s", kind: "rule", verdict: "unknown" },
+  };
+  const edges = [
+    ["L1", "A1"], ["L1", "P1"], ["L2", "A2"], ["L2", "P1"], ["L2", "P2"], ["L3", "A3"],
+    ["A1", "R1"], ["A1", "R2"], ["P1", "R3"], ["A2", "R4"], ["P2", "R5"], ["A3", "R6"], ["A3", "R7"],
+  ];
+  const Q = { x: 165, y: 400 };
+  const qEdges = ["L1", "L2", "L3"];
+  const kindColour = { listing: "var(--listing)", holder: "var(--holder)", rule: "var(--rule)" };
+  const verdictColour = { pass: "var(--pass)", fail: "var(--fail)", unknown: "var(--unknown)" };
+  const glyph = { pass: "✓", fail: "✕", unknown: "?" };
+  const H = 44;
+  const left = n => n.x - n.w / 2, right = n => n.x + n.w / 2;
+
+  // agent path (node ids, with "Q" for the question)
+  const path = ["Q", "L1", "A1", "R2", "A1", "L1", "P1", "R3", "P1", "L2", "A2", "R4"];
+  const pt = id => (id === "Q" ? { x: Q.x + 110, y: Q.y } : nodes[id]);
+
+  // ---------- build scene ----------
+  const head = el("text", { x: 640, y: 82, "text-anchor": "middle", class: "t-head" });
+  const kicker = el("text", { x: 640, y: 40, "text-anchor": "middle", class: "t-kicker" }, svg, "ELIGIBILITY, ANSWERED HONESTLY");
+
+  const cols = el("g");
+  [[440, "GRANTS"], [720, "ACTIVITIES & FUNDERS"], [1035, "RULES"]].forEach(([x, s]) =>
+    el("text", { x, y: 150, "text-anchor": "middle", class: "t-col" }, cols, s));
+
+  const edgeLayer = el("g");
+  const qEdgeEls = qEdges.map(id => el("path", {
+    d: `M ${Q.x + 110} ${Q.y} C ${Q.x + 180} ${Q.y}, ${left(nodes[id]) - 70} ${nodes[id].y}, ${left(nodes[id])} ${nodes[id].y}`,
+    class: "edge", "stroke-dasharray": "5 6" }, edgeLayer));
+  const edgeEls = edges.map(([a, b]) => {
+    const A = nodes[a], B = nodes[b];
+    const x1 = right(A), x2 = left(B), mx = (x1 + x2) / 2;
+    return { a, b, node: el("path", { d: `M ${x1} ${A.y} C ${mx} ${A.y}, ${mx} ${B.y}, ${x2} ${B.y}`, class: "edge" }, edgeLayer) };
+  });
+
+  const nodeEls = {};
+  for (const [id, n] of Object.entries(nodes)) {
+    const g = el("g");
+    const halo = el("rect", { x: left(n) - 6, y: n.y - H / 2 - 6, width: n.w + 12, height: H + 12, rx: 16, fill: "var(--agent-soft)" }, g);
+    const r = el("rect", { x: left(n), y: n.y - H / 2, width: n.w, height: H, rx: 11, class: "node-rect", stroke: kindColour[n.kind] }, g);
+    el("rect", { x: left(n), y: n.y - H / 2, width: 6, height: H, rx: 3, fill: kindColour[n.kind] }, g);
+    el("text", { x: left(n) + 20, y: n.y + 6, class: "t-node" }, g, n.label);
+    let badge = null;
+    if (n.verdict) {
+      badge = el("g", {}, g);
+      el("circle", { cx: right(n) - 22, cy: n.y, r: 14, fill: verdictColour[n.verdict] }, badge);
+      el("text", { x: right(n) - 22, y: n.y + 6, "text-anchor": "middle", class: "t-badge" }, badge, glyph[n.verdict]);
+    }
+    nodeEls[id] = { g, halo, r, badge };
+  }
+
+  // the question card (moves from centre to the left)
+  const qCard = el("g");
+  const qRect = el("rect", { rx: 16, class: "node-rect", stroke: "var(--agent)" }, qCard);
+  const qLabel = el("text", { class: "t-qlabel", "text-anchor": "middle" }, qCard, "A COMMUNITY GROUP ASKS");
+  const qText1 = el("text", { class: "t-q", "text-anchor": "middle" }, qCard, "Which grants could");
+  const qText2 = el("text", { class: "t-q", "text-anchor": "middle" }, qCard, "we apply for?");
+
+  // agent dot
+  const agent = el("g");
+  el("circle", { r: 20, fill: "var(--agent-soft)" }, agent);
+  el("circle", { r: 9, fill: "var(--agent)" }, agent);
+
+  // scale ribbon: the example's generated graph (counts up), then the tool belt
+  const SCALE = [["listings", 19200], ["sections", 1055742], ["rules", 48844], ["practices", 160], ["programmes", 120]];
+  const ribbon = el("g");
+  el("rect", { x: 70, y: 664, width: 1140, height: 44, rx: 12, fill: "var(--panel)", stroke: "var(--line)", "stroke-width": 1.5 }, ribbon);
+  const scaleG = el("g", {}, ribbon);
+  el("text", { x: 90, y: 691, class: "t-scale-label" }, scaleG, "EXAMPLE GRAPH");
+  const scaleTexts = SCALE.map(([name], i) => el("text", { x: 250 + i * 190, y: 692, class: "t-scale" }, scaleG, name));
+  const toolG = el("g", {}, ribbon);
+  el("text", { x: 90, y: 691, class: "t-scale-label" }, toolG, "23 READ-ONLY TOOLS");
+  el("text", { x: 290, y: 692, class: "t-tool" }, toolG,
+    "find_listings · get_listing · read_rules · rule_reach · shortest_path · aggregate · evaluate · …");
+  const hop = el("text", { x: 640, y: 128, "text-anchor": "middle", class: "t-hop" }, svg,
+    "multi-hop: rule → practice → listing → funding programme");
+  const more = el("text", { x: 440, y: 615, "text-anchor": "middle", class: "t-col" }, svg, "+ 19,197 MORE LISTINGS");
+
+  // result cards
+  const results = [
+    { title: "Street trees", verdict: "pass", chip: "ELIGIBLE", body: "Every rule checked and met." },
+    { title: "Growing spaces", verdict: "unknown", chip: "ONE QUESTION LEFT", body: "Is a site secured? We don’t know yet, so we ask." },
+    { title: "Youth murals", verdict: "fail", chip: "NOT ELIGIBLE", body: "Needs a safeguarding policy." },
+  ];
+  const softOf = { pass: "var(--pass-soft)", fail: "var(--fail-soft)", unknown: "var(--unknown-soft)" };
+  const cardEls = results.map((c, i) => {
+    const y = 200 + i * 128;
+    const g = el("g");
+    el("rect", { x: 290, y, width: 700, height: 104, rx: 16, class: "node-rect", stroke: verdictColour[c.verdict] }, g);
+    el("rect", { x: 290, y, width: 10, height: 104, rx: 5, fill: verdictColour[c.verdict] }, g);
+    el("circle", { cx: 350, cy: y + 52, r: 24, fill: verdictColour[c.verdict] }, g);
+    el("text", { x: 350, y: y + 61, "text-anchor": "middle", class: "t-badge", style: "font-size:24px" }, g, glyph[c.verdict]);
+    el("text", { x: 395, y: y + 44, class: "t-card-title" }, g, c.title);
+    el("text", { x: 395, y: y + 76, class: "t-card-body" }, g, c.body);
+    const chipW = c.chip.length * 10.5 + 28;
+    el("rect", { x: 970 - chipW, y: y + 24, width: chipW, height: 32, rx: 16, fill: softOf[c.verdict] }, g);
+    el("text", { x: 970 - chipW / 2, y: y + 46, "text-anchor": "middle", class: "t-chip", fill: verdictColour[c.verdict] }, g, c.chip);
+    return g;
+  });
+
+  const close1 = el("text", { x: 640, y: 640, "text-anchor": "middle", class: "t-close" }, svg,
+    "A reason for every rule, and missing facts are asked for, not guessed.");
+
+  // ---------- headlines by beat ----------
+  const beats = [
+    [0.0, 2.8, "A simple-sounding question…"],
+    [2.8, 5.6, "…whose answer is spread across linked rules"],
+    [5.6, 9.0, "An AI agent chooses where to look next"],
+    [9.0, 12.0, "Each rule: yes, no, or not known yet"],
+    [12.0, 17.5, "Unknowns are flagged, never guessed"],
+  ];
+
+  // ---------- render ----------
+  function render(t) {
+    // headline crossfade
+    let active = beats.find(([a, b]) => t >= a && t < b) || beats[beats.length - 1];
+    head.textContent = active[2];
+    const fadeIn = active[0] === 0 ? E(t, 0.1, 0.6) : E(t, active[0], active[0] + 0.35);
+    const fadeOut = active[1] >= DURATION ? 1 : 1 - E(t, active[1] - 0.3, active[1]);
+    head.setAttribute("opacity", Math.min(fadeIn, fadeOut));
+    head.setAttribute("transform", `translate(0 ${lerp(8, 0, fadeIn)})`);
+    kicker.setAttribute("opacity", E(t, 0, 0.5));
+
+    // question card: centre (big) -> left (small)
+    const m = E(t, 2.6, 3.6);
+    const cw = lerp(520, 220, m), ch = lerp(190, 118, m);
+    const cx = lerp(640, Q.x, m), cy = lerp(380, Q.y, m);
+    const s = lerp(1.25, 0.72, m);
+    qRect.setAttribute("x", cx - cw / 2); qRect.setAttribute("y", cy - ch / 2);
+    qRect.setAttribute("width", cw); qRect.setAttribute("height", ch);
+    qLabel.setAttribute("x", cx); qLabel.setAttribute("y", cy - ch / 2 + lerp(44, 28, m));
+    qLabel.setAttribute("style", `font-size:${lerp(16, 11, m)}px`);
+    qText1.setAttribute("x", cx); qText1.setAttribute("y", cy + lerp(4, 4, m));
+    qText2.setAttribute("x", cx); qText2.setAttribute("y", cy + lerp(44, 32, m));
+    qText1.setAttribute("style", `font-size:${26 * s}px`); qText2.setAttribute("style", `font-size:${26 * s}px`);
+    const qIn = E(t, 0.2, 0.9);
+    const resultsIn = E(t, 12.0, 12.6);
+    qCard.setAttribute("opacity", qIn * (1 - resultsIn));
+    qCard.setAttribute("transform", `translate(0 ${lerp(16, 0, qIn)})`);
+
+    // graph reveal (column by column) then dim when results arrive
+    const graphDim = lerp(1, 0.0, resultsIn);
+    cols.setAttribute("opacity", E(t, 3.0, 3.6) * graphDim);
+    const colStart = { listing: 3.2, holder: 3.7, rule: 4.2 };
+    for (const [id, n] of Object.entries(nodes)) {
+      const idx = Object.keys(nodes).filter(k => nodes[k].kind === n.kind).indexOf(id);
+      const a = colStart[n.kind] + idx * 0.08;
+      const v = E(t, a, a + 0.45);
+      const e = nodeEls[id];
+      e.g.setAttribute("opacity", v * graphDim);
+      e.g.setAttribute("transform", `translate(${lerp(-14, 0, v)} 0)`);
+    }
+    qEdgeEls.forEach((p, i) => p.setAttribute("opacity", E(t, 4.6 + i * 0.1, 5.1 + i * 0.1) * graphDim));
+    edgeEls.forEach(({ a, b, node }) => {
+      const st = Math.max(colStart[nodes[a].kind], colStart[nodes[b].kind]) + 0.5;
+      node.setAttribute("opacity", E(t, st, st + 0.5) * graphDim);
+    });
+
+    // agent walk
+    const walkA = 5.8, walkB = 8.8;
+    const segs = path.length - 1;
+    const w = prog(t, walkA, walkB) * segs;
+    const visited = new Set();
+    for (let i = 0; i <= Math.min(segs, Math.floor(w)); i++) visited.add(path[i]);
+    if (t >= walkA) {
+      const i = Math.min(segs - 1, Math.floor(w));
+      const f = ease(clamp(w - i));
+      const A = pt(path[i]), B = pt(path[i + 1]);
+      agent.setAttribute("transform", `translate(${lerp(A.x, B.x, f)} ${lerp(A.y, B.y, f)})`);
+    } else {
+      agent.setAttribute("transform", `translate(${pt("Q").x} ${pt("Q").y})`);
+    }
+    agent.setAttribute("opacity", E(t, 5.4, 5.8) * (1 - E(t, 9.0, 9.5)) * graphDim);
+    for (const [id, e] of Object.entries(nodeEls)) {
+      const on = visited.has(id) && t >= walkA ? 1 : 0;
+      e.halo.setAttribute("opacity", on * (1 - E(t, 9.0, 9.6)));
+    }
+    edgeEls.forEach(({ a, b, node }) => {
+      const hot = visited.has(a) && visited.has(b) && t >= walkA && t < 9.6;
+      node.setAttribute("stroke", hot ? "var(--agent)" : "var(--line)");
+      node.setAttribute("stroke-width", hot ? 3 : 2);
+    });
+
+    // verdict badges pop in, rule outlines take the verdict colour
+    const ruleIds = Object.keys(nodes).filter(k => nodes[k].kind === "rule");
+    ruleIds.forEach((id, i) => {
+      const a = 9.3 + i * 0.28;
+      const v = E(t, a, a + 0.3);
+      const b = nodeEls[id].badge;
+      const n = nodes[id];
+      b.setAttribute("opacity", v);
+      const sc = v < 1 ? lerp(0.4, 1, v) + Math.sin(v * Math.PI) * 0.25 : 1;
+      b.setAttribute("transform", `translate(${right(n) - 22} ${n.y}) scale(${sc}) translate(${-(right(n) - 22)} ${-n.y})`);
+      nodeEls[id].r.setAttribute("stroke", v > 0.5 ? verdictColour[n.verdict] : kindColour.rule);
+    });
+
+    // result cards
+    cardEls.forEach((g, i) => {
+      const v = E(t, 12.3 + i * 0.45, 12.9 + i * 0.45);
+      g.setAttribute("opacity", v);
+      g.setAttribute("transform", `translate(${lerp(40, 0, v)} 0)`);
+    });
+    close1.setAttribute("opacity", E(t, 15.0, 15.6));
+
+    // scale ribbon, hop caption, tool belt
+    const grow = E(t, 3.2, 5.2);
+    scaleTexts.forEach((tx, i) => {
+      tx.textContent = Math.round(SCALE[i][1] * grow).toLocaleString("en-GB") + " " + SCALE[i][0];
+    });
+    ribbon.setAttribute("opacity", E(t, 3.0, 3.6));
+    const toolsOn = window_(t, 5.6, 9.0, 0.4);
+    toolG.setAttribute("opacity", toolsOn);
+    scaleG.setAttribute("opacity", 1 - toolsOn);
+    hop.setAttribute("opacity", window_(t, 6.2, 9.0, 0.4));
+    more.setAttribute("opacity", E(t, 4.4, 5.0) * graphDim);
+  }
+
+  // ---------- timeline + controls ----------
+  window.__duration = DURATION;
+  window.__seek = t => render(clamp(t, 0, DURATION));
+
+  const stage = document.getElementById("stage");
+  const fit = () => {
+    const ch = RENDER ? 0 : 52;
+    const k = Math.min(innerWidth / 1280, (innerHeight - ch) / 720);
+    stage.style.transform = `scale(${k})`;
+    stage.parentElement.style.bottom = ch + "px";
+  };
+  addEventListener("resize", fit); fit();
+
+  if (RENDER) { render(0); return; }
+  const btn = document.getElementById("play"), scrub = document.getElementById("scrub"), clock = document.getElementById("clock");
+  let playing = true, t0 = performance.now(), tNow = 0;
+  const show = t => { render(t); scrub.value = Math.round((t / DURATION) * 1000); clock.textContent = `${t.toFixed(1)} / ${DURATION} s`; };
+  const tick = now => { if (playing) { tNow = ((now - t0) / 1000) % DURATION; show(tNow); } requestAnimationFrame(tick); };
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; if (playing) t0 = performance.now() - tNow * 1000; };
+  scrub.oninput = () => { playing = false; btn.textContent = "Play"; tNow = (scrub.value / 1000) * DURATION; show(tNow); };
+  show(0); requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

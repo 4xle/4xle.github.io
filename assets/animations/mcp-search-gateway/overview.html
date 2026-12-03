@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool Gateway Overview</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --ink: #1b1d22; --muted: #5e6470; --line: #d5d3cc; --tile: #c9c6bd;
+    --a: #2f6fd6; --b: #7a4fd0; --ok: #1f8a57; --bad: #c8402f; --warn: #b7791f;
+    --a-soft: #e3ecfb; --b-soft: #eee6fb; --ok-soft: #dff2e8; --bad-soft: #f9e2de;
+    --ctrl: rgba(20, 22, 28, 0.82); --ctrl-ink: #f2f2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843; --tile: #474c58;
+      --a: #6c9cf0; --b: #a888ec; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a;
+      --a-soft: #1f2c44; --b-soft: #2a2340; --ok-soft: #173327; --bad-soft: #3d201c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843; --tile: #474c58;
+    --a: #6c9cf0; --b: #a888ec; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a;
+    --a-soft: #1f2c44; --b-soft: #2a2340; --ok-soft: #173327; --bad-soft: #3d201c;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { width: 1280px; height: 720px; position: relative; flex: none; transform-origin: center center; background: var(--bg); }
+  svg { display: block; }
+  text { fill: var(--ink); }
+  .muted { fill: var(--muted); }
+  .h1 { font-size: 38px; font-weight: 700; letter-spacing: -0.5px; }
+  .h2 { font-size: 21px; }
+  .lbl { font-size: 22px; font-weight: 650; }
+  .small { font-size: 16px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .pill { stroke-width: 2; }
+  #controls { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    background: var(--ctrl); color: var(--ctrl-ink); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 5; }
+  #controls button { background: none; border: 1px solid rgba(255,255,255,.35); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; min-width: 64px; }
+  #controls input { width: min(52vw, 520px); }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+<svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Animated overview: instead of reading every tool's instructions up front, an assistant searches for the tool it needs, loads only that one, and runs it">
+  <text id="headline" class="h1" x="80" y="88"></text>
+  <text id="subline" class="h2 muted" x="80" y="126"></text>
+
+  <!-- assistant -->
+  <g id="assistant">
+    <rect id="asst-box" class="box" x="80" y="230" width="260" height="210" rx="18"/>
+    <text class="lbl" x="210" y="274" text-anchor="middle">AI assistant</text>
+    <g id="meta" opacity="0">
+      <rect class="pill" x="104" y="300" width="212" height="34" rx="17" fill="var(--a-soft)" stroke="var(--a)"/>
+      <text class="small" x="210" y="323" text-anchor="middle">search for a tool</text>
+      <rect class="pill" x="104" y="344" width="212" height="34" rx="17" fill="var(--b-soft)" stroke="var(--b)"/>
+      <text class="small" x="210" y="367" text-anchor="middle">load its instructions</text>
+      <rect class="pill" x="104" y="388" width="212" height="34" rx="17" fill="var(--ok-soft)" stroke="var(--ok)"/>
+      <text class="small" x="210" y="411" text-anchor="middle">run it</text>
+    </g>
+    <text class="small muted" x="80" y="480">Reading before it can start</text>
+    <rect x="80" y="492" width="260" height="22" rx="6" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/>
+    <rect id="meter" x="81" y="493" width="0" height="20" rx="5" fill="var(--bad)"/>
+    <text id="meter-num" class="small mono" x="80" y="540"></text>
+  </g>
+
+  <!-- query bubble -->
+  <g id="query" opacity="0">
+    <rect x="80" y="158" width="260" height="48" rx="24" fill="var(--a-soft)" stroke="var(--a)" stroke-width="2"/>
+    <text class="small" x="210" y="188" text-anchor="middle">"add two numbers"</text>
+  </g>
+
+  <!-- tool wall -->
+  <text id="wall-label" class="small muted" x="560" y="176">151 tools across 12 services</text>
+  <g id="tiles"></g>
+
+  <!-- search result panel -->
+  <g id="results" opacity="0">
+    <rect class="box" x="620" y="250" width="520" height="190" rx="16" stroke="var(--a)"/>
+    <text class="small muted" x="648" y="286">Best matches</text>
+    <g id="r1"><text class="lbl mono" x="648" y="328">calculator.add</text><text class="small muted" x="1112" y="328" text-anchor="end">Add two numbers</text></g>
+    <g id="r2"><text class="h2 mono muted" x="648" y="370">calculator.multiply</text></g>
+    <g id="r3"><text class="h2 mono muted" x="648" y="410">calculator.subtract</text></g>
+  </g>
+
+  <!-- answer -->
+  <g id="answer" opacity="0">
+    <rect x="80" y="572" width="260" height="52" rx="14" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="2"/>
+    <text class="lbl" x="210" y="606" text-anchor="middle">19 + 23 = 42</text>
+  </g>
+
+  <!-- comparison -->
+  <g id="compare" opacity="0">
+    <text class="lbl" x="80" y="250">Every tool's instructions, up front</text>
+    <rect x="80" y="268" width="1120" height="54" rx="8" fill="var(--bad-soft)"/>
+    <rect id="bar-eager" x="80" y="268" width="0" height="54" rx="8" fill="var(--bad)"/>
+    <text id="num-eager" class="lbl mono" x="1200" y="252" text-anchor="end"></text>
+    <text class="lbl" x="80" y="400">Search, load one, run it</text>
+    <rect id="bar-lazy" x="80" y="418" width="0" height="54" rx="8" fill="var(--ok)"/>
+    <text id="num-lazy" class="lbl mono" x="1200" y="402" text-anchor="end"></text>
+    <text id="saving" class="h1" x="80" y="560" opacity="0">96.5% less to read for the same job</text>
+    <text id="saving-note" class="small muted" x="80" y="598" opacity="0">Estimated tokens, measured on the example in this repo (151 synthetic tools).</text>
+  </g>
+</svg>
+</div></div>
+<div id="controls"><button id="play" type="button">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Seek"><span id="clock">0.0s</span></div>
+<script>
+(() => {
+  const D = 16.5;
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const prog = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+  const ease = (f) => (f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2);
+  const win = (t, a, b, c, d) => Math.min(prog(t, a, b), 1 - prog(t, c, d));
+  const lerp = (a, b, f) => a + (b - a) * f;
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
+  const fmt = (n) => Math.round(n).toLocaleString("en-GB");
+
+  const BEATS = [
+    [0.0, 2.6, "Assistants can use hundreds of tools", "Each one comes with its own instruction sheet."],
+    [2.6, 5.0, "Reading them all first is expensive", "Every sheet is loaded before the assistant does any work."],
+    [5.0, 8.0, "So it gets three simple tools instead", "Search, load, run. The rest stay on the shelf."],
+    [8.0, 11.2, "Search: describe the job in plain words", "A short ranked list comes back, not 151 manuals."],
+    [11.2, 13.6, "Load just the one it needs, then run it", "One instruction sheet, one call, one answer."],
+    [13.6, 16.5, "Same answer, a fraction of the reading", ""],
+  ];
+  const EAGER = 24707, META = 579, LAZY = 869;
+
+  // tile wall: 6 calculator, 5 notes, 140 others (12 services)
+  const tilesG = $("tiles"), tiles = [];
+  const NS = "http://www.w3.org/2000/svg";
+  for (let i = 0; i < 151; i++) {
+    const col = i % 16, row = Math.floor(i / 16);
+    const r = document.createElementNS(NS, "rect");
+    const kind = i < 6 ? "a" : i < 11 ? "b" : "tile";
+    r.setAttribute("width", 32); r.setAttribute("height", 26); r.setAttribute("rx", 5);
+    tilesG.appendChild(r);
+    tiles.push({ el: r, x: 560 + col * 40, y: 196 + row * 36, kind });
+  }
+  const HIT = { 0: 1, 2: 2, 1: 3 }; // add, multiply, subtract by index in calculator group
+
+  function render(t) {
+    const beat = BEATS.find((b) => t >= b[0] && t < b[1]) || BEATS[BEATS.length - 1];
+    const fade = win(t, beat[0], beat[0] + 0.3, beat[1] - 0.25, beat[1] + 0.001);
+    const last = beat === BEATS[BEATS.length - 1];
+    $("headline").textContent = beat[2]; $("subline").textContent = beat[3];
+    $("headline").style.opacity = last ? prog(t, beat[0], beat[0] + 0.3) : fade;
+    $("subline").style.opacity = last ? prog(t, beat[0], beat[0] + 0.3) : fade;
+
+    const sceneOut = 1 - prog(t, 13.4, 13.8);
+    $("assistant").style.opacity = sceneOut;
+    $("wall-label").style.opacity = sceneOut * (1 - 0.6 * win(t, 8.6, 9.0, 11.0, 11.4));
+
+    // tiles: fly in (2.7-4.6), return (5.0-5.8), dim for search, chosen tile flies (11.4-12.4)
+    const back = ease(prog(t, 5.0, 5.8));
+    const dimForSearch = win(t, 8.6, 9.0, 11.0, 11.4);
+    const ax = 194, ay = 322;
+    tiles.forEach((tile, i) => {
+      const delay = (i / 151) * 1.0;
+      const inF = ease(prog(t, 2.7 + delay, 3.5 + delay)) * (1 - back);
+      let x = lerp(tile.x, ax, inF), y = lerp(tile.y, ay, inF);
+      let op = (1 - 0.85 * inF) * sceneOut;
+      let fill = tile.kind === "tile" ? css("tile") : css(tile.kind);
+      const rank = tile.kind === "a" ? HIT[i] : undefined;
+      if (rank) {
+        const hl = win(t, 8.9 + rank * 0.15, 9.2 + rank * 0.15, 11.0, 11.4);
+        op *= 1; fill = hl > 0.5 ? css("a") : fill;
+        tile.el.setAttribute("stroke", css("ink")); tile.el.setAttribute("stroke-width", 3 * hl);
+      } else {
+        op *= 1 - 0.75 * dimForSearch;
+        tile.el.setAttribute("stroke-width", 0);
+      }
+      if (i === 0) {
+        const pick = ease(prog(t, 11.5, 12.4));
+        x = lerp(x, 210 - 16, pick); y = lerp(y, 360, pick);
+        op *= 1 - prog(t, 12.3, 12.5);
+      }
+      tile.el.setAttribute("x", x); tile.el.setAttribute("y", y);
+      tile.el.setAttribute("fill", fill); tile.el.style.opacity = op;
+    });
+
+    // meter
+    let tokens = 0;
+    tokens = EAGER * ease(prog(t, 2.7, 4.7));
+    tokens = lerp(tokens, META, ease(prog(t, 5.0, 5.8)));
+    tokens = lerp(tokens, LAZY, ease(prog(t, 9.0, 12.6)) * (t >= 9.0 ? 1 : 0));
+    if (t >= 5.8 && t < 9.0) tokens = META;
+    $("meter").setAttribute("width", Math.max(0, 258 * tokens / EAGER));
+    $("meter").setAttribute("fill", tokens > 5000 ? css("bad") : css("ok"));
+    $("meter-num").textContent = t < 2.7 ? "" : fmt(tokens) + " tokens";
+    $("asst-box").style.stroke = tokens > 5000 ? css("bad") : css("line");
+
+    $("meta").style.opacity = prog(t, 5.6, 6.2);
+    $("query").style.opacity = win(t, 8.2, 8.5, 12.8, 13.2) * sceneOut;
+    $("results").style.opacity = win(t, 9.2, 9.6, 11.0, 11.4);
+    $("answer").style.opacity = prog(t, 12.4, 12.7) * sceneOut;
+
+    // comparison
+    $("compare").style.opacity = prog(t, 13.7, 14.1);
+    const fe = ease(prog(t, 14.0, 14.8)), fl = ease(prog(t, 14.6, 15.2));
+    $("bar-eager").setAttribute("width", 1120 * fe);
+    $("bar-lazy").setAttribute("width", Math.max(1120 * (LAZY / EAGER) * fl, fl > 0 ? 6 : 0));
+    $("num-eager").textContent = fe > 0 ? fmt(EAGER * fe) + " tokens" : "";
+    $("num-lazy").textContent = fl > 0 ? fmt(LAZY * fl) + " tokens" : "";
+    $("saving").style.opacity = prog(t, 15.2, 15.6);
+    $("saving-note").style.opacity = prog(t, 15.4, 15.8);
+  }
+
+  window.__duration = D;
+  window.__seek = (t) => render(clamp(t, 0, D));
+
+  const renderMode = new URLSearchParams(location.search).has("render");
+  if (renderMode) document.documentElement.classList.add("render");
+  const stage = $("stage");
+  function fit() { stage.style.transform = `scale(${Math.min(window.innerWidth / 1280, window.innerHeight / 720)})`; }
+  window.addEventListener("resize", fit); fit();
+
+  let playing = !renderMode, t0 = performance.now(), offset = 0;
+  const scrub = $("scrub"), clock = $("clock"), btn = $("play");
+  function now() { return playing ? (offset + (performance.now() - t0) / 1000) % D : offset; }
+  function tick() {
+    const t = now();
+    render(t);
+    scrub.value = String(Math.round((t / D) * 1000));
+    clock.textContent = t.toFixed(1) + "s";
+    if (playing) requestAnimationFrame(tick);
+  }
+  btn.addEventListener("click", () => {
+    if (playing) { offset = now(); playing = false; btn.textContent = "Play"; }
+    else { t0 = performance.now(); playing = true; btn.textContent = "Pause"; requestAnimationFrame(tick); }
+  });
+  scrub.addEventListener("input", () => {
+    offset = (Number(scrub.value) / 1000) * D; t0 = performance.now();
+    if (!playing) tick();
+  });
+  render(0);
+  if (playing) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

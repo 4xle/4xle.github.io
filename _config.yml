@@ -1,0 +1,65 @@
+title: 4xle
+tagline: Software and data engineer
+description: >-
+  Portfolio of 4xle, a software and data engineer working on geospatial data
+  pipelines, machine-learning systems and the platform tooling around them.
+author: 4xle
+url: "https://4xle.github.io"
+baseurl: ""
+lang: en-GB
+
+github_username: 4xle
+repository: 4xle/4xle.github.io
+contact_email: bkos.gis@gmail.com
+
+permalink: pretty
+markdown: kramdown
+highlighter: rouge
+kramdown:
+  input: GFM
+  hard_wrap: false
+  syntax_highlighter: rouge
+  syntax_highlighter_opts:
+    block:
+      line_numbers: false
+
+sass:
+  style: compressed
+
+plugins:
+  - jekyll-seo-tag
+  - jekyll-sitemap
+  - jekyll-relative-links
+
+relative_links:
+  enabled: true
+  collections: false
+
+# Example code and animation sources live in the repo for GitHub browsing;
+# they are not part of the built site. Sub-folder READMEs are for GitHub only.
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor
+  - .bundle
+  - .sass-cache
+  - .jekyll-cache
+  - README.md
+  - "**/README.md"
+  - "professional/*/example"
+  - "professional/*/animation"
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: page
+  - scope:
+      path: "professional"
+    values:
+      section: professional
+  - scope:
+      path: "academic"
+    values:
+      section: academic

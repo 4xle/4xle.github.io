@@ -1,0 +1,21 @@
+```python
+import re
+
+NAME = "brace_pipes"
+LINE = re.compile(r"^\{(?P<key>\d+)\}\s+(?P<title>.+?)\s+\|\|\s+(?P<url>https://\S+)$")
+
+
+def parse(block):
+    entries = []
+    pending = block.splitlines()
+    while pending:
+        line = pending[0].strip()
+        found = LINE.match(line)
+        if found is not None:
+            entries.append(
+                {"line": line, "key": found.group("key"), "title": found.group("title"),
+                 "url": found.group("url")}
+            )
+            pending.pop(0)
+    return entries
+```

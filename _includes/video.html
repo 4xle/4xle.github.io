@@ -1,0 +1,45 @@
+{%- comment -%}
+  Looping, muted explainer clip with a poster, play/pause toggle and a link to
+  the interactive HTML version.
+
+  Params:
+    name     (required) file stem, e.g. "overview" -> overview.webm / .mp4 / .png
+    caption  (optional) caption text (markdown allowed)
+    media    (optional) media slug; defaults to page.media
+    inline   (optional) true -> embed the interactive version in an iframe
+    height   (optional) iframe height in px when inline (default 520)
+    alt      (optional) accessible description of the clip
+
+  Without JavaScript the clip shows native controls. With JavaScript, site.js
+  swaps them for a single toggle and autoplays only when the reader has not
+  asked for reduced motion and the clip is on screen.
+{%- endcomment -%}
+{%- assign media = include.media | default: page.media -%}
+{%- assign base = '/assets/media/' | append: media | append: '/' | append: include.name -%}
+{%- assign interactive = '/assets/animations/' | append: media | append: '/' | append: include.name | append: '.html' | relative_url -%}
+{%- assign label = include.alt | default: include.caption | default: include.name | strip_html | strip_newlines -%}
+<figure class="media-figure{% if include.inline %} media-figure--inline{% endif %}">
+  {%- if include.inline %}
+  <div class="media-frame media-frame--iframe" style="--frame-h: {{ include.height | default: 520 }}px">
+    <iframe src="{{ interactive }}" title="Interactive animation: {{ label | escape }}" loading="lazy"></iframe>
+  </div>
+  {%- else %}
+  <div class="media-frame" data-video>
+    <video muted loop playsinline controls preload="metadata"
+           data-autoplay
+           poster="{{ base | append: '.png' | relative_url }}"
+           aria-label="{{ label | escape }}">
+      <source src="{{ base | append: '.webm' | relative_url }}" type="video/webm">
+      <source src="{{ base | append: '.mp4' | relative_url }}" type="video/mp4">
+    </video>
+    <button class="media-toggle" type="button" aria-label="Play animation" hidden>
+      <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+      <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>
+    </button>
+  </div>
+  {%- endif %}
+  <figcaption class="media-caption">
+    {%- if include.caption %}<span class="media-caption__text">{{ include.caption | markdownify | remove: '<p>' | remove: '</p>' | strip }}</span>{% endif %}
+    <a class="media-caption__link" href="{{ interactive }}" target="_blank" rel="noopener">Open interactive version<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a>
+  </figcaption>
+</figure>

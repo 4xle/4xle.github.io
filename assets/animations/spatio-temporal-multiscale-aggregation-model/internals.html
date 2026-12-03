@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monthly Index Internals</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #fffefb; --ink: #1a1b1e; --muted: #5b5f66; --line: #e0dcd2; --line-2: #c8c2b5;
+    --accent: #125e50; --accent-soft: #e0ede7; --ok: #1f7a4d; --ok-soft: #e1f1e7;
+    --warn: #9a6400; --warn-soft: #fbf0d9; --bad: #b03f17; --bad-soft: #f9e6de;
+    --water: #2f6fd6; --water-soft: #e2ebfb; --skip: #8a8f98; --skip-soft: #eceae4;
+    --ctrl: rgba(20, 22, 28, 0.84); --ctrl-ink: #f2f2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121416; --panel: #181b1e; --ink: #ebe8e1; --muted: #a1a5ac; --line: #2a2f34; --line-2: #3b4147;
+      --accent: #6fc9ae; --accent-soft: #17302a; --ok: #6fd19c; --ok-soft: #163024;
+      --warn: #f0b95a; --warn-soft: #3a2c12; --bad: #ef7563; --bad-soft: #3d201c;
+      --water: #6c9cf0; --water-soft: #1a2740; --skip: #8d939b; --skip-soft: #24282c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121416; --panel: #181b1e; --ink: #ebe8e1; --muted: #a1a5ac; --line: #2a2f34; --line-2: #3b4147;
+    --accent: #6fc9ae; --accent-soft: #17302a; --ok: #6fd19c; --ok-soft: #163024;
+    --warn: #f0b95a; --warn-soft: #3a2c12; --bad: #ef7563; --bad-soft: #3d201c;
+    --water: #6c9cf0; --water-soft: #1a2740; --skip: #8d939b; --skip-soft: #24282c;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { width: 1280px; height: 720px; position: relative; flex: none; background: var(--bg); }
+  svg { display: block; }
+  text { fill: var(--ink); }
+  .muted { fill: var(--muted); }
+  .h1 { font-size: 34px; font-weight: 700; letter-spacing: -0.3px; }
+  .h2 { font-size: 20px; }
+  .lbl { font-size: 19px; font-weight: 650; }
+  .small { font-size: 16px; }
+  .tiny { font-size: 13.5px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .panel { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .axis { stroke: var(--line-2); stroke-width: 1.5; }
+  #controls { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    background: var(--ctrl); color: var(--ctrl-ink); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 5; }
+  #controls button { background: none; border: 1px solid rgba(255,255,255,.35); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; min-width: 64px; }
+  #controls input { width: min(52vw, 520px); }
+  #controls span { font-variant-numeric: tabular-nums; min-width: 84px; text-align: right; }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+<svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" role="img"
+     aria-label="How the example reimplementation of the monthly index pipeline works: a manifest of complete months, polygon masks with nodata excluded, fingerprinted per-parcel results that make re-runs resumable, a seasonal baseline z-score with typed statuses, and a scheduler that waits for data and advances a ledger">
+  <defs>
+    <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="7" height="7" fill="var(--skip-soft)"/>
+      <line x1="0" y1="0" x2="0" y2="7" stroke="var(--skip)" stroke-width="2.2"/>
+    </pattern>
+  </defs>
+  <g id="head">
+    <rect id="step-chip" x="80" y="40" width="78" height="30" rx="15" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+    <text id="step" class="small" x="119" y="61" text-anchor="middle" font-weight="700" style="fill: var(--accent)"></text>
+    <text id="title" class="h1" x="176" y="66"></text>
+    <text id="caption" class="h2 muted" x="80" y="110"></text>
+    <g id="exonly">
+      <rect x="1020" y="40" width="180" height="30" rx="15" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.5"/>
+      <text x="1110" y="61" class="small" text-anchor="middle" font-weight="700" style="fill: var(--warn)">Example only</text>
+    </g>
+  </g>
+  <g id="s1"></g>
+  <g id="s2"></g>
+  <g id="s3"></g>
+  <g id="s4"></g>
+  <g id="s5"></g>
+</svg>
+</div></div>
+<div id="controls"><button id="play" type="button">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline"><span id="clock">0.0 s</span></div>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, attrs, parent, text) => {
+    const node = document.createElementNS(NS, tag);
+    for (const k in attrs) node.setAttribute(k, attrs[k]);
+    if (text !== undefined) node.textContent = text;
+    if (parent) parent.appendChild(node);
+    return node;
+  };
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const op = (node, v) => node.setAttribute("opacity", clamp(v, 0, 1));
+  function mulberry(seed) {
+    return () => {
+      seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+      let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const pill = (parent, x, y, w, h, fill, stroke, text, cls, ink) => {
+    const g = el("g", { transform: `translate(${x},${y})` }, parent);
+    el("rect", { width: w, height: h, rx: h / 2, fill, stroke, "stroke-width": 1.5 }, g);
+    el("text", { x: w / 2, y: h / 2 + 5, "text-anchor": "middle", class: cls || "tiny", "font-weight": 650, style: `fill: ${ink || "var(--ink)"}` }, g, text);
+    return g;
+  };
+
+  // Scenes: [start, end, title, captions[[t, text]]]
+  const SCENES = [
+    [0, 7.2, "Manifest: what is actually there", [
+      [0, "The store is partitioned by month. A month counts only when both its raster and its sidecar exist."],
+      [3.0, "Half-written months become orphans; missing months become gaps. Both are reported, never guessed at."],
+    ]],
+    [7.2, 14.4, "Zonal statistics: which pixels count", [
+      [7.2, "A pixel belongs to a parcel when its centre falls inside the polygon (and not inside a hole)."],
+      [10.0, "Nodata is −9999 and is excluded. A genuine 0 (open water) is valid data and stays in the mean."],
+    ]],
+    [14.4, 22.4, "Checkpoints: safe to crash, safe to re-run", [
+      [14.4, "One result file per (parcel, month), stamped with the fingerprint of the raster it came from."],
+      [17.2, "The process dies part-way through. Nothing is half-recorded: each write is atomic."],
+      [18.8, "On restart, matching fingerprints are skipped. Only the unfinished work is computed."],
+    ]],
+    [22.4, 29.8, "Assessment: compared with the same month in earlier years", [
+      [22.4, "Baseline = this calendar month in strictly earlier years, so seasonality cancels out."],
+      [25.4, "z = (value − baseline mean) ÷ baseline spread, clamped to ±4, then put into a plain-language band."],
+      [27.6, "Cases that cannot be scored get a typed status instead of a misleading zero."],
+    ]],
+    [29.8, 37.5, "Scheduler: waits for data, never skips a month", [
+      [29.8, "Each tick targets the last complete month. If that raster is not published yet, the run waits."],
+      [32.6, "Once it lands, the run computes it and the ledger's high-water mark advances by one month."],
+      [35.0, "If a month fails, the ledger stays put and the next tick retries from there."],
+    ]],
+  ];
+  const DURATION = SCENES[SCENES.length - 1][1];
+
+  // ---------- Scene 1: manifest ----------
+  const s1 = $("s1");
+  el("rect", { class: "panel", x: 80, y: 150, width: 560, height: 480, rx: 14 }, s1);
+  el("text", { x: 104, y: 186, class: "small muted mono" }, s1, "index/  (object store listing)");
+  el("rect", { class: "panel", x: 700, y: 150, width: 500, height: 480, rx: 14 }, s1);
+  el("text", { x: 724, y: 186, class: "small muted mono" }, s1, "index/_manifest.json");
+  const FILES = [
+    { m: "01", npy: true, json: true, fp: "3fa91c0d" },
+    { m: "02", npy: true, json: true, fp: "b7120e4a" },
+    { m: "03", npy: true, json: true, fp: "0c5d77e2" },
+    { m: "04", npy: true, json: false },
+    { m: "05", npy: false, json: false },
+    { m: "06", npy: true, json: true, fp: "e91a4b36" },
+  ];
+  const s1Rows = FILES.map((f, i) => {
+    const y = 214 + i * 62;
+    const g = el("g", {}, s1);
+    const hl = el("rect", { x: 92, y: y, width: 536, height: 52, rx: 8, fill: "var(--accent-soft)" }, g);
+    el("text", { x: 108, y: y + 32, class: "small mono", style: f.npy || f.json ? "" : "fill: var(--muted)" }, g, `year=2024/month=${f.m}/`);
+    const badge = (x, present, label) => {
+      el("rect", { x, y: y + 12, width: 82, height: 28, rx: 6, fill: present ? "var(--panel)" : "none",
+        stroke: present ? "var(--line-2)" : "var(--skip)", "stroke-width": 1.5, "stroke-dasharray": present ? "none" : "4 4" }, g);
+      el("text", { x: x + 41, y: y + 31, "text-anchor": "middle", class: "tiny mono", style: present ? "" : "fill: var(--skip)" }, g, label);
+    };
+    badge(380, f.npy, ".npy");
+    badge(474, f.json, ".json");
+    return { g, hl };
+  });
+  const s1Out = FILES.map((f, i) => {
+    const g = el("g", {}, s1);
+    if (f.fp) {
+      const row = [0, 1, 2, 5].indexOf(i);
+      const y = 214 + row * 50;
+      el("rect", { x: 720, y, width: 460, height: 40, rx: 8, fill: "var(--ok-soft)", stroke: "var(--ok)", "stroke-width": 1.5 }, g);
+      el("text", { x: 740, y: y + 26, class: "small mono" }, g, `2024-${f.m}`);
+      el("text", { x: 1160, y: y + 26, "text-anchor": "end", class: "small mono muted" }, g, `sha256 ${f.fp}…`);
+    } else if (f.npy) {
+      el("rect", { x: 720, y: 444, width: 460, height: 64, rx: 8, fill: "var(--warn-soft)", stroke: "var(--warn)", "stroke-width": 1.5 }, g);
+      el("text", { x: 740, y: 470, class: "small", "font-weight": 700, style: "fill: var(--warn)" }, g, "Orphan");
+      el("text", { x: 740, y: 494, class: "tiny mono" }, g, "month=04/index_202404.npy  (no sidecar)");
+    } else {
+      el("rect", { x: 720, y: 522, width: 460, height: 64, rx: 8, fill: "var(--bad-soft)", stroke: "var(--bad)", "stroke-width": 1.5 }, g);
+      el("text", { x: 740, y: 548, class: "small", "font-weight": 700, style: "fill: var(--bad)" }, g, "Gap");
+      el("text", { x: 740, y: 572, class: "tiny mono" }, g, "2024-05 missing since collection start");
+    }
+    return g;
+  });
+  const s1Arrow = el("path", { d: "M650 390 L690 390", stroke: "var(--accent)", "stroke-width": 3, "marker-end": "", fill: "none" }, s1);
+  const s1Head = el("path", { d: "M682 381 L694 390 L682 399 Z", fill: "var(--accent)" }, s1);
+  const s1Note = el("text", { x: 80, y: 670, class: "small" }, s1, "Downstream steps read the manifest, not the bucket. No manifest entry means no processing, not a silent recompute.");
+
+  function scene1(t) {
+    s1Rows.forEach((r, i) => {
+      op(r.g, seg(t, 0.3 + i * 0.25, 0.7 + i * 0.25));
+      const scan = 2.6 + i * 0.45;
+      op(r.hl, seg(t, scan, scan + 0.1) * (1 - seg(t, scan + 0.45, scan + 0.6)));
+    });
+    s1Out.forEach((g, i) => op(g, seg(t, 2.8 + i * 0.45, 3.1 + i * 0.45)));
+    op(s1Arrow, seg(t, 2.4, 2.7)); op(s1Head, seg(t, 2.4, 2.7));
+    op(s1Note, seg(t, 5.6, 6.0));
+  }
+
+  // ---------- Scene 2: masks ----------
+  const s2 = $("s2");
+  const G = 12, C = 36, X0 = 100, Y0 = 150;
+  const rnd = mulberry(3);
+  const vals = [];
+  for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) vals.push(0.45 + 0.35 * Math.sin(c / 3) * Math.cos(r / 4) + rnd() * 0.12);
+  const isCloud = (r, c) => r >= 1 && r <= 3 && c >= 7 && c <= 9;
+  const isLake = (r, c) => r >= 7 && r <= 8 && c >= 2 && c <= 3;
+  const EXT = [[1, 0.6], [10.6, 1.4], [11.2, 10.4], [0.8, 11.2]];
+  const HOLE = [[6.4, 6.2], [9.4, 6.2], [9.4, 9.2], [6.4, 9.2]];
+  const inPoly = (poly, x, y) => {
+    let ok = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) ok = !ok;
+    }
+    return ok;
+  };
+  const ramp = (v) => `color-mix(in srgb, var(--accent) ${Math.round(clamp(v, 0, 1) * 85 + 10)}%, var(--panel))`;
+  el("rect", { class: "panel", x: X0 - 16, y: Y0 - 16, width: G * C + 32, height: G * C + 32, rx: 14 }, s2);
+  const s2Cells = [];
+  let covered = 0, valid = 0, sum = 0;
+  for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
+    const inside = inPoly(EXT, c + 0.5, r + 0.5) && !inPoly(HOLE, c + 0.5, r + 0.5);
+    const cloud = isCloud(r, c), lake = isLake(r, c);
+    const v = lake ? 0 : vals[r * G + c];
+    const base = el("rect", { x: X0 + c * C, y: Y0 + r * C, width: C - 2, height: C - 2, rx: 3, fill: "var(--skip-soft)" }, s2);
+    const fillV = el("rect", { x: X0 + c * C, y: Y0 + r * C, width: C - 2, height: C - 2, rx: 3, fill: lake ? "var(--water-soft)" : ramp(v) }, s2);
+    const hatch = cloud ? el("rect", { x: X0 + c * C, y: Y0 + r * C, width: C - 2, height: C - 2, rx: 3, fill: "url(#hatch)" }, s2) : null;
+    const lakeRing = lake ? el("rect", { x: X0 + c * C + 1, y: Y0 + r * C + 1, width: C - 4, height: C - 4, rx: 3, fill: "none", stroke: "var(--water)", "stroke-width": 2.5 }, s2) : null;
+    const dot = el("circle", { cx: X0 + c * C + C / 2 - 1, cy: Y0 + r * C + C / 2 - 1, r: 3.2, fill: inside ? "var(--ink)" : "var(--skip)" }, s2);
+    if (inside) { covered++; if (!cloud) { valid++; sum += v; } }
+    s2Cells.push({ r, c, inside, cloud, lake, base, fillV, hatch, lakeRing, dot });
+  }
+  const polyPath = (poly) => "M" + poly.map(([x, y]) => `${X0 + x * C},${Y0 + y * C}`).join(" L") + " Z";
+  const s2Ext = el("path", { d: polyPath(EXT), fill: "none", stroke: "var(--accent)", "stroke-width": 3.5, "stroke-linejoin": "round" }, s2);
+  const s2Hole = el("path", { d: polyPath(HOLE), fill: "none", stroke: "var(--accent)", "stroke-width": 3, "stroke-dasharray": "7 5" }, s2);
+  const extLen = s2Ext.getTotalLength(), holeLen = s2Hole.getTotalLength();
+  s2Ext.setAttribute("stroke-dasharray", `${extLen} ${extLen}`);
+  const s2Legend = el("g", {}, s2);
+  [
+    ["var(--accent)", "Inside: centre in polygon", "solid"],
+    ["url(#hatch)", "Nodata (cloud): excluded", "hatch"],
+    ["var(--water-soft)", "Value 0 (water): kept", "water"],
+  ].forEach(([fill, text, kind], i) => {
+    const y = 180 + i * 50;
+    el("rect", { x: 600, y, width: 30, height: 30, rx: 4, fill, stroke: kind === "water" ? "var(--water)" : "none", "stroke-width": 2.5 }, s2Legend);
+    el("text", { x: 646, y: y + 21, class: "small" }, s2Legend, text);
+  });
+  const s2Stats = el("g", {}, s2);
+  el("rect", { class: "panel", x: 600, y: 350, width: 600, height: 200, rx: 14 }, s2Stats);
+  el("text", { x: 624, y: 386, class: "small muted" }, s2Stats, "zonal_stats(raster, mask)");
+  const stat = (y, k, v, note) => {
+    el("text", { x: 624, y, class: "lbl" }, s2Stats, k);
+    el("text", { x: 880, y, class: "lbl mono" }, s2Stats, v);
+    el("text", { x: 990, y, class: "tiny muted" }, s2Stats, note);
+  };
+  stat(430, "covered pixels", String(covered), "centres inside");
+  stat(470, "valid pixels", String(valid), "minus nodata");
+  stat(510, "mean", (sum / valid).toFixed(3), "zeros included");
+  const s2Note = el("text", { x: 600, y: 600, class: "small" }, s2, "Example only: no valid pixels gives “no data”, not 0.");
+
+  function scene2(t) {
+    const L = t - 7.2;
+    s2Ext.setAttribute("stroke-dashoffset", extLen * (1 - ease(seg(L, 0.3, 1.5))));
+    op(s2Hole, seg(L, 1.4, 1.8));
+    s2Cells.forEach((k) => {
+      const delay = 1.9 + (k.r + k.c) * 0.03;
+      op(k.dot, seg(L, delay - 0.2, delay));
+      const on = k.inside ? seg(L, delay, delay + 0.3) : 0;
+      op(k.fillV, on * (k.cloud ? 1 - seg(L, 2.9, 3.2) : 1));
+      if (k.hatch) op(k.hatch, k.inside ? seg(L, 2.9, 3.2) : seg(L, 2.9, 3.2) * 0.5);
+      if (k.lakeRing) op(k.lakeRing, seg(L, 3.2, 3.5));
+      op(k.base, 1);
+    });
+    op(s2Legend, seg(L, 2.4, 2.9));
+    op(s2Stats, seg(L, 3.9, 4.4));
+    op(s2Note, seg(L, 5.2, 5.6));
+  }
+
+  // ---------- Scene 3: checkpoints ----------
+  const s3 = $("s3");
+  const P = 4, M = 12, CW = 62, CH = 50, MX = 210, MY = 190;
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  MONTHS.forEach((m, j) => el("text", { x: MX + j * (CW + 6) + CW / 2, y: MY - 14, "text-anchor": "middle", class: "tiny muted" }, s3, m));
+  for (let i = 0; i < P; i++) el("text", { x: MX - 16, y: MY + i * (CH + 6) + CH / 2 + 5, "text-anchor": "end", class: "small" }, s3, `parcel ${String.fromCharCode(65 + i)}`);
+  const CRASH_AT = 30;
+  const s3Cells = [];
+  for (let j = 0; j < M; j++) for (let i = 0; i < P; i++) {
+    const x = MX + j * (CW + 6), y = MY + i * (CH + 6);
+    el("rect", { x, y, width: CW, height: CH, rx: 6, fill: "none", stroke: "var(--line-2)", "stroke-width": 1.5, "stroke-dasharray": "4 4" }, s3);
+    const done = el("rect", { x, y, width: CW, height: CH, rx: 6, fill: "var(--ok-soft)", stroke: "var(--ok)", "stroke-width": 1.5 }, s3);
+    const tick = el("path", { d: `M${x + 22} ${y + 26} l7 7 l13 -15`, fill: "none", stroke: "var(--ok)", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round" }, s3);
+    const skip = el("rect", { x, y, width: CW, height: CH, rx: 6, fill: "var(--skip-soft)", stroke: "var(--skip)", "stroke-width": 1.5 }, s3);
+    const skipT = el("text", { x: x + CW / 2, y: y + CH / 2 + 5, "text-anchor": "middle", class: "tiny", style: "fill: var(--skip)", "font-weight": 650 }, s3, "skip");
+    s3Cells.push({ done, tick, skip, skipT });
+  }
+  const s3Crash = el("g", {}, s3);
+  el("rect", { x: MX + 7 * (CW + 6) - 8, y: MY - 6, width: 4, height: P * (CH + 6) + 4, fill: "var(--bad)" }, s3Crash);
+  pill(s3Crash, MX + 7 * (CW + 6) - 90, MY + P * (CH + 6) + 8, 170, 32, "var(--bad-soft)", "var(--bad)", "process killed", "small", "var(--bad)");
+  const s3Card = el("g", {}, s3);
+  el("rect", { class: "panel", x: 120, y: 480, width: 560, height: 132, rx: 12 }, s3Card);
+  el("text", { x: 140, y: 510, class: "tiny mono muted" }, s3Card, "results/stats/parcel=B/2024-03.json");
+  el("text", { x: 140, y: 540, class: "small mono" }, s3Card, '{ "mean": 0.612, "valid_pixels": 412,');
+  el("text", { x: 140, y: 566, class: "small mono" }, s3Card, '  "source": "0c5d77e2…" }');
+  el("text", { x: 140, y: 596, class: "tiny muted" }, s3Card, "source = fingerprint of the raster this was computed from");
+  const s3Count = el("g", {}, s3);
+  el("rect", { class: "panel", x: 720, y: 480, width: 440, height: 132, rx: 12 }, s3Count);
+  const s3Run = el("text", { x: 744, y: 512, class: "small muted" }, s3Count, "");
+  const s3Computed = el("text", { x: 744, y: 552, class: "lbl" }, s3Count, "");
+  const s3Skipped = el("text", { x: 744, y: 590, class: "lbl", style: "fill: var(--skip)" }, s3Count, "");
+
+  function scene3(t) {
+    const L = t - 14.4;
+    const firstN = Math.floor(clamp((L - 0.6) / 2.1, 0, 1) * CRASH_AT);
+    const resumed = L >= 4.4;
+    const skipN = resumed ? Math.floor(clamp((L - 4.4) / 0.9, 0, 1) * CRASH_AT) : 0;
+    const secondN = resumed ? Math.floor(clamp((L - 5.4) / 1.6, 0, 1) * (P * M - CRASH_AT)) : 0;
+    s3Cells.forEach((k, n) => {
+      const done = n < firstN || (n >= CRASH_AT && n < CRASH_AT + secondN);
+      const skipped = resumed && n < skipN;
+      op(k.done, done && !skipped ? 1 : 0);
+      op(k.tick, done && !skipped ? 1 : 0);
+      op(k.skip, skipped ? 1 : 0);
+      op(k.skipT, skipped ? 1 : 0);
+    });
+    op(s3Crash, seg(L, 2.8, 3.0) * (1 - seg(L, 4.2, 4.5)));
+    op(s3Card, seg(L, 1.2, 1.6));
+    op(s3Count, seg(L, 0.4, 0.8));
+    s3Run.textContent = resumed ? "Run 2 (after restart)" : "Run 1";
+    s3Computed.textContent = `computed  ${resumed ? secondN : firstN}`;
+    s3Skipped.textContent = `skipped   ${skipN}`;
+  }
+
+  // ---------- Scene 4: assessment ----------
+  const s4 = $("s4");
+  const YEARS = [2017, 2018, 2019, 2020, 2021, 2022, 2023];
+  const HIST = [0.71, 0.74, 0.69, 0.72, 0.75, 0.70, 0.73];
+  const NOW = 0.655;
+  const mean = HIST.reduce((a, b) => a + b, 0) / HIST.length;
+  const sd = Math.sqrt(HIST.reduce((a, b) => a + (b - mean) ** 2, 0) / (HIST.length - 1));
+  const z = clamp((NOW - mean) / sd, -4, 4);
+  const BX0 = 130, BY0 = 560, VMIN = 0.55, VMAX = 0.8, BH = 340;
+  const yv = (v) => BY0 - ((v - VMIN) / (VMAX - VMIN)) * BH;
+  el("rect", { class: "panel", x: 90, y: 150, width: 640, height: 480, rx: 14 }, s4);
+  el("text", { x: 114, y: 186, class: "small muted" }, s4, "Parcel C, every March");
+  el("line", { x1: BX0, x2: 700, y1: BY0, y2: BY0, class: "axis" }, s4);
+  const bars = HIST.map((v, i) => {
+    const x = BX0 + 14 + i * 66;
+    el("text", { x: x + 24, y: BY0 + 26, "text-anchor": "middle", class: "tiny muted" }, s4, String(YEARS[i]));
+    return { rect: el("rect", { x, width: 48, rx: 4, fill: "var(--accent)", opacity: 0.75 }, s4), v };
+  });
+  const bandRect = el("rect", { x: BX0, width: 470, y: yv(mean + sd), height: yv(mean - sd) - yv(mean + sd), fill: "var(--accent-soft)" }, s4);
+  s4.insertBefore(bandRect, bars[0].rect);
+  const meanLine = el("line", { x1: BX0, x2: BX0 + 470, y1: yv(mean), y2: yv(mean), stroke: "var(--accent)", "stroke-width": 2.5, "stroke-dasharray": "8 5" }, s4);
+  const meanLbl = el("text", { x: BX0 + 6, y: yv(mean + sd) - 10, class: "tiny", style: "fill: var(--accent)", "font-weight": 650 }, s4, `baseline ${mean.toFixed(3)} ± ${sd.toFixed(3)}`);
+  const nowX = BX0 + 14 + 7 * 66 + 24;
+  el("text", { x: nowX, y: BY0 + 26, "text-anchor": "middle", class: "tiny", "font-weight": 700 }, s4, "2024");
+  const nowStem = el("line", { x1: nowX, x2: nowX, y1: yv(mean), stroke: "var(--bad)", "stroke-width": 2.5, "stroke-dasharray": "3 4" }, s4);
+  const nowDot = el("circle", { cx: nowX, r: 10, fill: "var(--bad)", stroke: "var(--panel)", "stroke-width": 3 }, s4);
+  const zCard = el("g", {}, s4);
+  el("rect", { class: "panel", x: 770, y: 150, width: 430, height: 200, rx: 14 }, zCard);
+  el("text", { x: 794, y: 190, class: "small mono" }, zCard, `z = (${NOW.toFixed(3)} − ${mean.toFixed(3)}) ÷ ${sd.toFixed(3)}`);
+  el("text", { x: 794, y: 240, class: "h1 mono", style: "fill: var(--bad)" }, zCard, `z = ${z.toFixed(2)}`);
+  pill(zCard, 794, 270, 210, 34, "var(--bad-soft)", "var(--bad)", "well below normal", "small", "var(--bad)");
+  el("text", { x: 794, y: 334, class: "tiny muted" }, zCard, "bands: ≤−2 · ≤−1 · typical · ≥1 · ≥2");
+  const chipTag = el("text", { x: 770, y: 372, class: "tiny", "font-weight": 700, style: "fill: var(--warn)" }, s4, "Example only: typed statuses");
+  const chips = [
+    ["no_data", "no valid pixels in the parcel", "value and z both left empty"],
+    ["insufficient_history", "fewer than 3 earlier years", "value kept, z left empty"],
+    ["flat_baseline", "earlier years all identical", "value and baseline kept, z left empty"],
+  ].map(([k, d, note], i) => {
+    const g = el("g", {}, s4);
+    pill(g, 770, 380 + i * 82, 230, 34, "var(--warn-soft)", "var(--warn)", k, "small mono", "var(--warn)");
+    el("text", { x: 1012, y: 402 + i * 82, class: "tiny muted" }, g, d);
+    el("text", { x: 780, y: 438 + i * 82, class: "tiny" }, g, note);
+    return g;
+  });
+
+  function scene4(t) {
+    const L = t - 22.4;
+    bars.forEach((b, i) => {
+      const p = ease(seg(L, 0.3 + i * 0.15, 0.9 + i * 0.15));
+      const top = BY0 - (BY0 - yv(b.v)) * p;
+      b.rect.setAttribute("y", top);
+      b.rect.setAttribute("height", BY0 - top);
+    });
+    const bandIn = seg(L, 1.9, 2.5);
+    op(bandRect, bandIn); op(meanLine, bandIn); op(meanLbl, bandIn);
+    const drop = ease(seg(L, 2.8, 3.6));
+    const ny = yv(mean) + (yv(NOW) - yv(mean)) * drop;
+    nowDot.setAttribute("cy", ny); nowStem.setAttribute("y2", ny);
+    op(nowDot, seg(L, 2.6, 2.8)); op(nowStem, seg(L, 2.8, 3.0));
+    op(zCard, seg(L, 3.2, 3.7));
+    op(chipTag, seg(L, 5.3, 5.6));
+    chips.forEach((g, i) => op(g, seg(L, 5.3 + i * 0.35, 5.6 + i * 0.35)));
+  }
+
+  // ---------- Scene 5: scheduler ----------
+  const s5 = $("s5");
+  const TL = ["Jun", "Jul", "Aug", "Sep", "Oct"];
+  const TX = (i) => 200 + i * 180;
+  el("text", { x: 80, y: 205, class: "small muted" }, s5, "published");
+  el("text", { x: 80, y: 285, class: "small muted" }, s5, "ledger");
+  const pubs = TL.map((m, i) => {
+    el("text", { x: TX(i) + 70, y: 168, "text-anchor": "middle", class: "small", "font-weight": 650 }, s5, `${m} 2024`);
+    el("rect", { x: TX(i), y: 180, width: 140, height: 40, rx: 8, fill: "none", stroke: "var(--line-2)", "stroke-dasharray": "4 4", "stroke-width": 1.5 }, s5);
+    const g = el("g", {}, s5);
+    el("rect", { x: TX(i), y: 180, width: 140, height: 40, rx: 8, fill: "var(--accent-soft)", stroke: "var(--accent)", "stroke-width": 1.5 }, g);
+    el("text", { x: TX(i) + 70, y: 206, "text-anchor": "middle", class: "tiny mono" }, g, `index_2024${String(6 + i).padStart(2, "0")}`);
+    return g;
+  });
+  el("line", { x1: TX(0), x2: TX(4) + 140, y1: 280, y2: 280, class: "axis" }, s5);
+  const ledger = el("g", {}, s5);
+  el("path", { d: "M0 -14 L12 0 L0 14 L-12 0 Z", fill: "var(--ok)" }, ledger);
+  el("text", { x: 0, y: 40, "text-anchor": "middle", class: "small", "font-weight": 650, style: "fill: var(--ok)" }, ledger, "last completed");
+  const ledgerFill = el("rect", { x: TX(0), y: 276, height: 8, rx: 4, fill: "var(--ok)" }, s5);
+
+  const tickCard = (x, date) => {
+    const g = el("g", {}, s5);
+    el("rect", { class: "panel", x, y: 350, width: 500, height: 230, rx: 14 }, g);
+    el("text", { x: x + 24, y: 386, class: "lbl" }, g, `Tick: ${date}`);
+    return g;
+  };
+  const t1 = tickCard(80, "3 Oct 2024");
+  el("text", { x: 104, y: 424, class: "small mono" }, t1, "target  = 2024-09  (last complete month)");
+  el("text", { x: 104, y: 454, class: "small mono" }, t1, "manifest has 2024-09?  no");
+  pill(t1, 104, 478, 150, 36, "var(--warn-soft)", "var(--warn)", "WAITING", "small mono", "var(--warn)");
+  el("text", { x: 104, y: 552, class: "tiny muted" }, t1, "Nothing computed. Ledger unchanged. Try again tomorrow.");
+  const t2 = tickCard(700, "9 Oct 2024");
+  el("text", { x: 724, y: 424, class: "small mono" }, t2, "target  = 2024-09");
+  el("text", { x: 724, y: 454, class: "small mono" }, t2, "months  = [2024-09]  (after ledger)");
+  pill(t2, 724, 478, 120, 36, "var(--ok-soft)", "var(--ok)", "RUN", "small mono", "var(--ok)");
+  const t2Steps = el("text", { x: 860, y: 502, class: "small" }, t2, "stats → assessments → ledger");
+  el("text", { x: 724, y: 552, class: "tiny muted" }, t2, "Missed several months? It runs each one, oldest first.");
+  const s5Fail = el("g", {}, s5);
+  el("rect", { x: 80, y: 604, width: 1120, height: 52, rx: 10, fill: "var(--bad-soft)", stroke: "var(--bad)", "stroke-width": 1.5 }, s5Fail);
+  el("text", { x: 104, y: 637, class: "small" }, s5Fail, "Failure path: a raster that fails to read stops the run at that month. Earlier months stay recorded; the ledger never jumps a hole.");
+
+  function scene5(t) {
+    const L = t - 29.8;
+    pubs.forEach((g, i) => {
+      if (i < 3) op(g, seg(L, 0.2 + i * 0.15, 0.5 + i * 0.15));
+      else if (i === 3) op(g, seg(L, 2.7, 3.0));
+      else op(g, 0);
+    });
+    const adv = ease(seg(L, 4.2, 4.9));
+    const lx = TX(2) + 70 + 180 * adv;
+    ledger.setAttribute("transform", `translate(${lx},280)`);
+    op(ledger, seg(L, 0.6, 0.9));
+    ledgerFill.setAttribute("width", Math.max(0, lx - TX(0)));
+    op(ledgerFill, seg(L, 0.6, 0.9));
+    op(t1, seg(L, 1.0, 1.4));
+    op(t2, seg(L, 3.1, 3.5));
+    op(t2Steps, seg(L, 3.6, 4.0));
+    op(s5Fail, seg(L, 5.3, 5.7));
+  }
+
+  const SCENE_FNS = [scene1, scene2, scene3, scene4, scene5];
+  const GROUPS = ["s1", "s2", "s3", "s4", "s5"].map($);
+
+  function render(t) {
+    t = clamp(t, 0, DURATION);
+    let idx = SCENES.findIndex((s) => t >= s[0] && t < s[1]);
+    if (idx < 0) idx = SCENES.length - 1;
+    const [a, b, title, caps] = SCENES[idx];
+    const last = idx === SCENES.length - 1;
+    const vis = Math.min(seg(t, a, a + 0.35), last ? 1 : 1 - seg(t, b - 0.3, b));
+    GROUPS.forEach((g, i) => op(g, i === idx ? vis : 0));
+    SCENE_FNS[idx](t);
+    $("step").textContent = `${idx + 1} / ${SCENES.length}`;
+    $("title").textContent = title;
+    let cap = caps[0];
+    for (const c of caps) if (t >= c[0]) cap = c;
+    $("caption").textContent = cap[1];
+    const capIn = seg(t, cap[0], cap[0] + 0.3);
+    op($("caption"), Math.min(vis, capIn));
+    op($("title"), vis);
+    op($("step"), vis);
+    op($("exonly"), [0, 2, 4].includes(idx) ? vis : 0);
+  }
+
+  // ---------- player ----------
+  const params = new URLSearchParams(location.search);
+  const renderMode = params.get("render") === "1";
+  if (renderMode) document.documentElement.classList.add("render");
+  function fit() {
+    const s = renderMode ? 1 : Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    $("stage").style.transform = `scale(${s})`;
+  }
+  window.addEventListener("resize", fit);
+  fit();
+  let playing = !renderMode, origin = performance.now(), current = 0;
+  const scrub = $("scrub"), btn = $("play"), clock = $("clock");
+  function show(t) {
+    current = t;
+    render(t);
+    scrub.value = Math.round((t / DURATION) * 1000);
+    clock.textContent = `${t.toFixed(1)} s`;
+  }
+  function tick(now) {
+    if (playing) show(((now - origin) / 1000) % DURATION);
+    requestAnimationFrame(tick);
+  }
+  btn.addEventListener("click", () => {
+    playing = !playing;
+    btn.textContent = playing ? "Pause" : "Play";
+    if (playing) origin = performance.now() - current * 1000;
+  });
+  scrub.addEventListener("input", () => {
+    playing = false;
+    btn.textContent = "Play";
+    show((scrub.value / 1000) * DURATION);
+  });
+  window.__duration = DURATION;
+  window.__poster = 16.4; // a settled frame near 40% for the still image
+  window.__seek = (t) => { playing = false; show(t); };
+  show(0);
+  if (!renderMode) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

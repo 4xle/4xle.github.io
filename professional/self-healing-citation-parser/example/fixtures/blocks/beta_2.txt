@@ -1,0 +1,5 @@
+Sources cited
+- Windbreak spacing (ref:M-4) <https://docs.example/windbreak>
+- Cover crop termination (ref:M-5) <https://papers.test/cover-termination>
+- Frost pocket mapping (ref:M-6) <https://docs.example/frost>
+- Gate and fence audit (ref:M-7) <https://notes.invalid/fence-audit>

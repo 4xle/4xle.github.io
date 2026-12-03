@@ -1,0 +1,5 @@
+Notes
+{20} Ladder footing || https://docs.example/ladders
+{21} Scaffold ties || https://papers.test/scaffold
+{22} Trestle loads || https://docs.example/trestle
+{23} Ramp gradients || https://notes.invalid/ramps

@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provider Failover Overview</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --ink: #1b1d22; --muted: #5e6470; --line: #d5d3cc;
+    --a: #2f6fd6; --b: #7a4fd0; --ok: #1f8a57; --bad: #c8402f; --warn: #b7791f;
+    --a-soft: #e3ecfb; --b-soft: #eee6fb; --ok-soft: #dff2e8; --bad-soft: #f9e2de; --warn-soft: #f8ecd6;
+    --ctrl: rgba(20, 22, 28, 0.82); --ctrl-ink: #f2f2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+      --a: #6c9cf0; --b: #a888ec; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a;
+      --a-soft: #1f2c44; --b-soft: #2a2340; --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2e17;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+    --a: #6c9cf0; --b: #a888ec; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a;
+    --a-soft: #1f2c44; --b-soft: #2a2340; --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2e17;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { width: 1280px; height: 720px; position: relative; flex: none; transform-origin: center center; background: var(--bg); }
+  svg { display: block; }
+  text { fill: var(--ink); }
+  .muted { fill: var(--muted); }
+  .h1 { font-size: 40px; font-weight: 700; letter-spacing: -0.5px; }
+  .h2 { font-size: 22px; }
+  .lbl { font-size: 22px; font-weight: 650; }
+  .small { font-size: 16px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .wire { fill: none; stroke: var(--line); stroke-width: 3; stroke-linecap: round; }
+  #controls { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    background: var(--ctrl); color: var(--ctrl-ink); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 5; }
+  #controls button { background: none; border: 1px solid rgba(255,255,255,.35); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; min-width: 64px; }
+  #controls input { width: min(52vw, 520px); }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+<svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Animated overview: an AI gateway fails over to a backup provider only before any words have been shown">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+    </marker>
+  </defs>
+
+  <text id="headline" class="h1" x="80" y="92"></text>
+  <text id="subline" class="h2 muted" x="80" y="132"></text>
+
+  <!-- Main diagram -->
+  <g id="diagram">
+    <path id="p-user-gw" class="wire" d="M320,305 L540,305"/>
+    <path id="p-gw-a" class="wire" d="M760,290 C860,290 880,220 980,220"/>
+    <path id="p-gw-b" class="wire" d="M760,320 C860,320 880,440 980,440"/>
+    <path id="flow-user-gw" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="4 14" d="M540,305 L320,305"/>
+    <path id="flow-gw-a" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="4 14" d="M980,220 C880,220 860,290 760,290"/>
+    <path id="flow-gw-b" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="4 14" d="M980,440 C880,440 860,320 760,320"/>
+
+    <rect class="box" x="80" y="250" width="240" height="110" rx="16"/>
+    <text class="lbl" x="200" y="300" text-anchor="middle">Your app</text>
+    <text class="small muted" x="200" y="328" text-anchor="middle">asks a question</text>
+
+    <rect id="gw-box" class="box" x="540" y="250" width="220" height="110" rx="16"/>
+    <text class="lbl" x="650" y="300" text-anchor="middle">Gateway</text>
+    <text class="small muted" x="650" y="328" text-anchor="middle">picks a provider</text>
+
+    <rect id="a-box" class="box" x="980" y="170" width="220" height="100" rx="16"/>
+    <circle cx="1012" cy="220" r="10" fill="var(--a)"/>
+    <text class="lbl" x="1034" y="215">Provider A</text>
+    <text class="small muted" x="1034" y="240">primary</text>
+    <g id="a-fail" transform="translate(1176,196)">
+      <circle r="20" fill="var(--bad)"/>
+      <path d="M-8,-8 L8,8 M8,-8 L-8,8" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+    </g>
+
+    <rect id="b-box" class="box" x="980" y="390" width="220" height="100" rx="16"/>
+    <circle cx="1012" cy="440" r="10" fill="var(--b)"/>
+    <text class="lbl" x="1034" y="435">Provider B</text>
+    <text class="small muted" x="1034" y="460">backup</text>
+
+    <circle id="req-dot" r="9" fill="var(--ink)"/>
+
+    <!-- Gateway decision badge -->
+    <g id="badge">
+      <rect id="badge-bg" x="530" y="384" width="240" height="70" rx="12"/>
+      <text id="badge-1" class="small" x="650" y="412" text-anchor="middle" font-weight="650"></text>
+      <text id="badge-2" class="small" x="650" y="436" text-anchor="middle"></text>
+    </g>
+
+    <!-- Chat window -->
+    <g id="chat">
+      <rect class="box" x="60" y="400" width="440" height="200" rx="16"/>
+      <text class="small muted" x="84" y="432">Chat window</text>
+      <rect x="196" y="448" width="284" height="40" rx="12" fill="var(--a-soft)" opacity="0"/>
+      <text class="small" x="480" y="474" text-anchor="end" font-weight="600">What is the capital of France?</text>
+      <text id="answer" x="84" y="530" font-size="22"></text>
+      <text id="answer-2" x="84" y="562" font-size="20" font-weight="600"></text>
+      <g id="splice">
+        <rect x="60" y="400" width="440" height="200" rx="16" fill="var(--panel)"/>
+        <rect x="60" y="400" width="440" height="200" rx="16" fill="var(--bad-soft)" stroke="var(--bad)" stroke-width="2" stroke-dasharray="7 6"/>
+        <text class="small" x="84" y="432" fill="var(--bad)" style="fill: var(--bad)" font-weight="700">If the gateway switched now, the user would see:</text>
+        <text x="84" y="490" font-size="22">The capital of France</text>
+        <text x="84" y="526" font-size="22" style="fill: var(--b)">Paris is the capital of France.</text>
+        <line x1="78" y1="482" x2="306" y2="482" stroke="var(--bad)" stroke-width="3"/>
+        <line x1="78" y1="518" x2="404" y2="518" stroke="var(--bad)" stroke-width="3"/>
+        <text class="small muted" x="84" y="572">Two different answers spliced together.</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Keys scene -->
+  <g id="keys">
+    <rect class="box" x="140" y="250" width="320" height="230" rx="18"/>
+    <text class="lbl" x="300" y="292" text-anchor="middle">Gateway</text>
+    <text class="small muted" x="300" y="318" text-anchor="middle">holds both keys</text>
+
+    <rect class="box" x="800" y="190" width="340" height="150" rx="18"/>
+    <text class="lbl" x="826" y="230">Process for A</text>
+    <text class="small muted" x="826" y="256">only ever sees key A</text>
+    <rect class="box" x="800" y="410" width="340" height="150" rx="18"/>
+    <text class="lbl" x="826" y="450">Process for B</text>
+    <text class="small muted" x="826" y="476">only ever sees key B</text>
+
+    <path class="wire" d="M460,330 C620,330 640,265 800,265" marker-end="url(#arrow)"/>
+    <path class="wire" d="M460,400 C620,400 640,485 800,485" marker-end="url(#arrow)"/>
+
+    <g id="key-a"><rect x="-58" y="-20" width="116" height="40" rx="20" fill="var(--a)"/><text x="0" y="6" text-anchor="middle" font-size="18" font-weight="700" style="fill:#fff">key A</text></g>
+    <g id="key-b"><rect x="-58" y="-20" width="116" height="40" rx="20" fill="var(--b)"/><text x="0" y="6" text-anchor="middle" font-size="18" font-weight="700" style="fill:#fff">key B</text></g>
+    <g id="key-block">
+      <line x1="770" y1="300" x2="770" y2="380" stroke="var(--bad)" stroke-width="4" stroke-dasharray="6 6"/>
+      <g transform="translate(770,340)"><circle r="18" fill="var(--bad)"/><path d="M-7,-7 L7,7 M7,-7 L-7,7" stroke="#fff" stroke-width="4" stroke-linecap="round"/></g>
+      <text class="small" x="610" y="590" text-anchor="middle" style="fill: var(--bad)" font-weight="650">A key never reaches the other provider's process.</text>
+    </g>
+  </g>
+
+  <!-- Summary scene -->
+  <g id="summary">
+    <g transform="translate(160,300)">
+      <circle r="30" fill="var(--ok-soft)"/><path d="M-12,0 L-3,10 L13,-10" fill="none" stroke="var(--ok)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="56" y="-6" font-size="30" font-weight="700">Switch providers only before the first word.</text>
+      <text class="h2 muted" x="56" y="26">Outages are invisible; answers are never spliced.</text>
+    </g>
+    <g transform="translate(160,430)">
+      <circle r="30" fill="var(--ok-soft)"/><path d="M-12,0 L-3,10 L13,-10" fill="none" stroke="var(--ok)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="56" y="-6" font-size="30" font-weight="700">Keep each provider's key in its own process.</text>
+      <text class="h2 muted" x="56" y="26">One leak cannot become two.</text>
+    </g>
+  </g>
+
+  <g id="dots"></g>
+</svg>
+</div></div>
+
+<div id="controls">
+  <button id="play" type="button">Pause</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+  <span id="clock" class="mono">0.0s</span>
+</div>
+
+<script>
+(() => {
+  const D = 16.5;
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const prog = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+  const window01 = (t, a, b, c, d) => Math.min(prog(t, a, b), 1 - prog(t, c, d));
+  const css = (name) => `var(--${name})`;
+
+  const BEATS = [
+    { at: 0.0, end: 2.2, h: "An AI gateway with a backup provider", s: "If the main provider goes down, requests should still be answered." },
+    { at: 2.2, end: 5.0, h: "A normal day: provider A answers", s: "The answer streams to the user word by word." },
+    { at: 5.0, end: 8.2, h: "A fails before saying anything", s: "Nothing has been shown yet, so the gateway quietly asks B." },
+    { at: 8.2, end: 12.2, h: "A fails half-way through an answer", s: "Words are already on screen. Switching now would be worse than stopping." },
+    { at: 12.2, end: 14.6, h: "Keys stay separate", s: "In the example, each provider's process gets an allowlisted environment." },
+    { at: 14.6, end: D, h: "Two rules", s: "" },
+  ];
+
+  const ANS_A = ["The", "capital", "of", "France", "is", "Paris."];
+  const ANS_B = ["Paris", "is", "the", "capital", "of", "France."];
+
+  const paths = {};
+  ["p-user-gw", "p-gw-a", "p-gw-b"].forEach((id) => { paths[id] = $(id); });
+  function placeOn(el, id, f, reverse) {
+    const p = paths[id]; const L = p.getTotalLength();
+    const pt = p.getPointAtLength(L * (reverse ? 1 - f : f));
+    el.setAttribute("cx", pt.x); el.setAttribute("cy", pt.y);
+  }
+
+  // progress dots
+  const dots = $("dots");
+  BEATS.forEach((_, i) => {
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("cx", 640 - (BEATS.length - 1) * 12 + i * 24); c.setAttribute("cy", 672); c.setAttribute("r", 5);
+    dots.appendChild(c);
+  });
+
+  function words(list, f) { return list.slice(0, Math.floor(list.length * clamp(f) + 1e-9)).join(" "); }
+
+  function flow(id, on, colour, t) {
+    const el = $(id);
+    el.style.opacity = on;
+    el.setAttribute("stroke", colour);
+    el.setAttribute("stroke-dashoffset", String(-t * 90));
+  }
+
+  function setBadge(op, l1, l2, tone) {
+    $("badge").style.opacity = op;
+    $("badge-1").textContent = l1; $("badge-2").textContent = l2;
+    $("badge-bg").setAttribute("fill", css(tone + "-soft"));
+    $("badge-bg").setAttribute("stroke", css(tone));
+    $("badge-1").style.fill = css(tone);
+  }
+
+  function render(t) {
+    // headline
+    const bi = BEATS.findIndex((b) => t >= b.at && t < b.end);
+    const beat = BEATS[bi < 0 ? BEATS.length - 1 : bi];
+    const hOp = Math.min(prog(t, beat.at, beat.at + 0.35), 1 - prog(t, beat.end - 0.15, beat.end));
+    $("headline").textContent = beat.h; $("subline").textContent = beat.s;
+    $("headline").style.opacity = beat === BEATS[BEATS.length - 1] ? prog(t, beat.at, beat.at + 0.35) : hOp;
+    $("subline").style.opacity = $("headline").style.opacity;
+    Array.from(dots.children).forEach((c, i) => {
+      c.setAttribute("fill", i === bi ? css("ink") : css("line"));
+    });
+
+    // scene visibility
+    $("diagram").style.opacity = Math.min(prog(t, 0.1, 0.7), 1 - prog(t, 12.0, 12.4));
+    $("keys").style.opacity = window01(t, 12.4, 12.8, 14.3, 14.6);
+    $("summary").style.opacity = window01(t, 14.8, 15.2, 16.2, 16.5);
+
+    // defaults
+    let req = null; // [pathId, f, reverse]
+    let ans = "", ans2 = "", ansColour = "ink", ans2Colour = "warn";
+    let aFail = 0, aBorder = "line", bBorder = "line", gwBorder = "line";
+    flow("flow-user-gw", 0, css("a"), t); flow("flow-gw-a", 0, css("a"), t); flow("flow-gw-b", 0, css("b"), t);
+    setBadge(0, "", "", "ok");
+    $("splice").style.opacity = 0;
+
+    if (t >= 2.2 && t < 5.0) {
+      // normal
+      if (t < 2.8) req = ["p-user-gw", ease(prog(t, 2.4, 2.8))];
+      else if (t < 3.2) req = ["p-gw-a", ease(prog(t, 2.8, 3.2))];
+      const f = prog(t, 3.2, 4.6);
+      if (t >= 3.2) {
+        aBorder = "a";
+        const live = t < 4.7 ? 1 : 1 - prog(t, 4.7, 5.0);
+        flow("flow-gw-a", live, css("a"), t); flow("flow-user-gw", live, css("a"), t);
+      }
+      ans = words(ANS_A, f);
+    } else if (t >= 5.0 && t < 8.2) {
+      // fails before first word
+      if (t < 5.5) req = ["p-user-gw", ease(prog(t, 5.1, 5.5))];
+      else if (t < 5.9) req = ["p-gw-a", ease(prog(t, 5.5, 5.9))];
+      else if (t >= 6.2 && t < 6.7) req = ["p-gw-b", ease(prog(t, 6.2, 6.7))];
+      aFail = window01(t, 5.9, 6.05, 7.9, 8.2);
+      if (t >= 5.9) aBorder = "bad";
+      setBadge(window01(t, 6.0, 6.25, 7.9, 8.2), "0 words shown", "safe to switch to B", "ok");
+      if (t >= 6.7) {
+        bBorder = "b";
+        const live = t < 8.0 ? 1 : 1 - prog(t, 8.0, 8.2);
+        flow("flow-gw-b", live, css("b"), t); flow("flow-user-gw", live, css("b"), t);
+      }
+      ans = words(ANS_B, prog(t, 6.8, 7.9)); ansColour = "ink";
+    } else if (t >= 8.2 && t < 12.2) {
+      // fails mid-answer
+      if (t < 8.7) req = ["p-user-gw", ease(prog(t, 8.3, 8.7))];
+      else if (t < 9.1) req = ["p-gw-a", ease(prog(t, 8.7, 9.1))];
+      if (t >= 9.1 && t < 10.0) {
+        aBorder = "a";
+        flow("flow-gw-a", 1, css("a"), t); flow("flow-user-gw", 1, css("a"), t);
+      }
+      ans = words(ANS_A.slice(0, 4), prog(t, 9.1, 9.9));
+      if (t >= 10.0) { aBorder = "bad"; aFail = window01(t, 10.0, 10.15, 11.9, 12.2); }
+      $("splice").style.opacity = window01(t, 10.35, 10.6, 11.2, 11.4);
+      setBadge(window01(t, 10.2, 10.45, 11.9, 12.2), "4 words already shown", "stop honestly; do not switch", "warn");
+      if (t >= 11.3) { ans2 = "Answer interrupted. Retry?"; }
+      $("answer-2").style.opacity = prog(t, 11.3, 11.5);
+    }
+
+    const dot = $("req-dot");
+    if (req) { dot.style.opacity = 1; placeOn(dot, req[0], req[1], false); } else { dot.style.opacity = 0; }
+    $("answer").textContent = ans; $("answer").style.fill = css(ansColour);
+    $("answer-2").textContent = ans2; $("answer-2").style.fill = css(ans2Colour);
+    $("a-fail").style.opacity = aFail;
+    $("a-box").style.stroke = css(aBorder); $("b-box").style.stroke = css(bBorder); $("gw-box").style.stroke = css(gwBorder);
+    $("a-box").style.strokeWidth = aBorder === "line" ? 2 : 3; $("b-box").style.strokeWidth = bBorder === "line" ? 2 : 3;
+
+    // keys scene motion
+    const ka = ease(prog(t, 12.8, 13.5)), kb = ease(prog(t, 13.0, 13.7));
+    const lerp = (a, b, f) => a + (b - a) * f;
+    $("key-a").setAttribute("transform", `translate(${lerp(300, 1040, ka)},${lerp(370, 300, ka)})`);
+    $("key-b").setAttribute("transform", `translate(${lerp(300, 1040, kb)},${lerp(420, 520, kb)})`);
+    $("key-block").style.opacity = prog(t, 13.7, 14.0);
+  }
+
+  // runtime: deterministic seek + interactive controls
+  window.__duration = D;
+  window.__seek = (t) => render(clamp(t, 0, D));
+
+  const params = new URLSearchParams(location.search);
+  const renderMode = params.has("render");
+  if (renderMode) document.documentElement.classList.add("render");
+
+  const stage = $("stage");
+  function fit() {
+    const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    stage.style.transform = `scale(${s})`;
+  }
+  window.addEventListener("resize", fit); fit();
+
+  let playing = !renderMode, t0 = performance.now(), offset = 0;
+  const scrub = $("scrub"), clock = $("clock"), btn = $("play");
+  function now() { return playing ? (offset + (performance.now() - t0) / 1000) % D : offset; }
+  function tick() {
+    const t = now();
+    render(t);
+    scrub.value = String(Math.round((t / D) * 1000));
+    clock.textContent = t.toFixed(1) + "s";
+    if (playing) requestAnimationFrame(tick);
+  }
+  btn.addEventListener("click", () => {
+    if (playing) { offset = now(); playing = false; btn.textContent = "Play"; }
+    else { t0 = performance.now(); playing = true; btn.textContent = "Pause"; requestAnimationFrame(tick); }
+  });
+  scrub.addEventListener("input", () => {
+    offset = (Number(scrub.value) / 1000) * D; t0 = performance.now();
+    if (!playing) tick();
+  });
+  render(0);
+  if (playing) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

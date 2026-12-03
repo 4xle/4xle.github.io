@@ -1,0 +1,5 @@
+Notes
+{10} Chain hoist care || https://docs.example/hoist
+{11} Sling angles || https://papers.test/slings
+{12} Shackle ratings || https://docs.example/shackles
+{13} Winch cable wear || https://notes.invalid/winch

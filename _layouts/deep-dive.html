@@ -1,0 +1,46 @@
+---
+layout: default
+---
+{%- assign slug = page.parent | default: page.media -%}
+{%- assign parent_url = '/professional/' | append: slug | append: '/' -%}
+{%- assign parent = site.pages | where: "url", parent_url | first -%}
+{%- assign words = content | strip_html | number_of_words -%}
+{%- assign minutes = words | divided_by: 220 -%}
+{%- if minutes < 1 %}{% assign minutes = 1 %}{% endif -%}
+<article class="deep-dive">
+  <header class="container deep-head">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="{{ '/professional/' | relative_url }}">Professional</a></li>
+        <li><a href="{{ parent_url | relative_url }}">{{ parent.title | default: slug | replace: '-', ' ' | capitalize }}</a></li>
+        <li><span aria-current="page">Deep dive</span></li>
+      </ol>
+    </nav>
+    <h1 class="page-title">{{ page.title }}</h1>
+    {%- if page.summary %}<p class="lede">{{ page.summary }}</p>{% endif %}
+    <p class="deep-head__meta">
+      <span>{{ minutes }} min read</span>
+      {%- if parent %}<span aria-hidden="true">·</span><a href="{{ parent_url | relative_url }}">Project overview</a>{% endif %}
+      <span aria-hidden="true">·</span><a href="https://github.com/{{ site.repository }}/tree/main/professional/{{ slug }}/example">Example code <span aria-hidden="true">↗</span></a>
+    </p>
+  </header>
+
+  <div class="container deep-layout">
+    <nav class="toc" aria-labelledby="toc-title" hidden>
+      <details class="toc__details" open>
+        <summary class="toc__title" id="toc-title">On this page</summary>
+        <ol class="toc__list"></ol>
+      </details>
+    </nav>
+    <div class="prose deep-body" data-toc-source>
+      {{ content }}
+    </div>
+  </div>
+
+  <nav class="container pager pager--single" aria-label="Back to project">
+    <a class="pager__link pager__link--prev" href="{{ parent_url | relative_url }}">
+      <span class="pager__k"><span aria-hidden="true">←</span> Back to project</span>
+      <span class="pager__t">{{ parent.title | default: "Project overview" }}</span>
+    </a>
+  </nav>
+</article>

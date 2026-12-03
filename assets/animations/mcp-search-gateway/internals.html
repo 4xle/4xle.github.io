@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool Gateway Internals</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --ink: #1b1d22; --muted: #5e6470; --line: #d5d3cc;
+    --a: #2f6fd6; --b: #7a4fd0; --ok: #1f8a57; --bad: #c8402f; --warn: #b7791f;
+    --a-soft: #e3ecfb; --b-soft: #eee6fb; --ok-soft: #dff2e8; --bad-soft: #f9e2de; --warn-soft: #f8ecd6;
+    --code: #f0eee8; --cap: rgba(27, 29, 34, 0.9); --cap-ink: #f4f4f4;
+    --ctrl: rgba(20, 22, 28, 0.82); --ctrl-ink: #f2f2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+      --a: #6c9cf0; --b: #a888ec; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a;
+      --a-soft: #1f2c44; --b-soft: #2a2340; --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2d15;
+      --code: #191b21; --cap: rgba(236, 238, 242, 0.92); --cap-ink: #14161b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+    --a: #6c9cf0; --b: #a888ec; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a;
+    --a-soft: #1f2c44; --b-soft: #2a2340; --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2d15;
+    --code: #191b21; --cap: rgba(236, 238, 242, 0.92); --cap-ink: #14161b;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { width: 1280px; height: 720px; position: relative; flex: none; transform-origin: center center; background: var(--bg); overflow: hidden; }
+  .abs { position: absolute; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .muted { color: var(--muted); }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .kicker { position: absolute; left: 64px; top: 34px; font-size: 15px; font-weight: 650; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
+  .title { position: absolute; left: 64px; top: 58px; font-size: 32px; font-weight: 700; letter-spacing: -0.4px; }
+  .box { position: absolute; background: var(--panel); border: 2px solid var(--line); border-radius: 14px; box-sizing: border-box; }
+  .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 14px; font-weight: 650; border: 2px solid; }
+  .chip.ok { color: var(--ok); border-color: var(--ok); background: var(--ok-soft); }
+  .chip.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+  .chip.a { color: var(--a); border-color: var(--a); background: var(--a-soft); }
+  .chip.warn { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+  #caption { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); max-width: 1080px; background: var(--cap); color: var(--cap-ink);
+    padding: 10px 20px; border-radius: 10px; font-size: 19px; line-height: 1.35; text-align: center; }
+  /* scene 1 */
+  .sess { width: 210px; height: 74px; padding: 12px 16px; }
+  .sess b { font-size: 19px; display: block; }
+  .sess .st { margin-top: 6px; font-size: 14px; }
+  #lock { left: 430px; top: 250px; width: 230px; height: 110px; padding: 14px 18px; }
+  #pidbox { left: 760px; top: 170px; width: 456px; height: 130px; padding: 14px 18px; }
+  #daemon { left: 760px; top: 340px; width: 456px; height: 110px; padding: 14px 18px; }
+  .file { margin-top: 10px; background: var(--code); border-radius: 8px; padding: 10px 12px; font-size: 15px; white-space: pre; }
+  #holder { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--a); }
+  /* scene 2 */
+  table.states { position: absolute; left: 64px; top: 140px; width: 1152px; border-collapse: separate; border-spacing: 0 8px; font-size: 18px; }
+  table.states td { padding: 12px 16px; background: var(--panel); border-top: 2px solid var(--line); border-bottom: 2px solid var(--line); }
+  table.states td:first-child { border-left: 2px solid var(--line); border-radius: 10px 0 0 10px; width: 130px; font-weight: 700; }
+  table.states td:last-child { border-right: 2px solid var(--line); border-radius: 0 10px 10px 0; width: 150px; text-align: right; }
+  table.states th { text-align: left; font-size: 14px; color: var(--muted); font-weight: 600; padding: 0 16px; }
+  /* scene 3 */
+  .bar-row { position: absolute; left: 64px; width: 1152px; height: 70px; }
+  .bar-row .nm { position: absolute; left: 0; top: 20px; font-size: 20px; width: 250px; }
+  .bar-row .track { position: absolute; left: 270px; top: 14px; width: 760px; height: 40px; background: var(--code); border-radius: 8px; overflow: hidden; }
+  .bar-row .sem { position: absolute; left: 0; top: 0; height: 40px; background: var(--a); }
+  .bar-row .kw { position: absolute; top: 0; height: 40px; background: var(--b); }
+  .bar-row .sc { position: absolute; left: 1050px; top: 20px; font-size: 20px; font-weight: 700; }
+  /* scene 4 */
+  .code { position: absolute; background: var(--code); border: 2px solid var(--line); border-radius: 12px; padding: 16px 18px; font-size: 15.5px; line-height: 1.55; white-space: pre; box-sizing: border-box; }
+  .rep { background: var(--bad-soft); color: var(--bad); border-radius: 4px; }
+  .hdr { background: var(--ok-soft); color: var(--ok); border-radius: 4px; }
+  /* scene 5 */
+  .log { position: absolute; left: 64px; top: 140px; width: 1152px; font-size: 17px; line-height: 1.5; }
+  .log .ln { opacity: 0; padding: 7px 14px; border-radius: 8px; margin-bottom: 6px; white-space: pre-wrap; }
+  .log .req { background: var(--code); }
+  .log .err { background: var(--bad-soft); color: var(--bad); }
+  .log .okk { background: var(--ok-soft); color: var(--ok); }
+  /* scene 6 */
+  .phase { position: absolute; top: 140px; width: 250px; height: 64px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel);
+    display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; box-sizing: border-box; }
+  .arrow { position: absolute; top: 166px; height: 3px; background: var(--line); }
+  #inflight { position: absolute; left: 1000px; top: 140px; width: 216px; height: 64px; font-size: 18px; }
+  #ev { position: absolute; left: 64px; top: 236px; width: 1152px; font-size: 16.5px; line-height: 1.45; }
+  #ev .ln { opacity: 0; padding: 6px 14px; border-radius: 8px; margin-bottom: 6px; white-space: pre-wrap; }
+  #controls { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    background: var(--ctrl); color: var(--ctrl-ink); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 5; }
+  #controls button { background: none; border: 1px solid rgba(255,255,255,.35); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; min-width: 64px; }
+  #controls input { width: min(52vw, 520px); }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage" role="img" aria-label="Animated walkthrough of the gateway internals: singleton start-up with a lock and PID file, PID states, hybrid search scoring, header-once tables, error recovery and confirmed graceful shutdown">
+
+  <!-- S1 singleton start-up -->
+  <div class="scene" id="s1">
+    <div class="kicker">1 · Singleton start-up</div>
+    <div class="title">Three sessions start at once; one gateway runs</div>
+    <div class="box sess" id="sA" style="left:64px;top:170px"><b>session A</b><div class="st muted">waiting</div></div>
+    <div class="box sess" id="sB" style="left:64px;top:270px"><b>session B</b><div class="st muted">waiting</div></div>
+    <div class="box sess" id="sC" style="left:64px;top:370px"><b>session C</b><div class="st muted">waiting</div></div>
+    <div class="box" id="lock"><b style="font-size:19px">gateway.lock</b><div class="muted" style="font-size:15px;margin-top:4px">exclusive flock; one reader at a time</div><div id="lock-who" class="mono" style="font-size:16px;margin-top:10px">free</div></div>
+    <div id="holder"></div>
+    <div class="box" id="pidbox"><b style="font-size:19px">gateway.pid</b> <span id="pid-state" class="chip warn" style="margin-left:8px">ABSENT</span><div class="file mono" id="pid-file">(no file)</div></div>
+    <div class="box" id="daemon"><b style="font-size:19px">gateway daemon</b><div id="daemon-st" class="muted" style="font-size:16px;margin-top:8px">not running</div><div id="daemon-users" class="mono" style="font-size:15px;margin-top:8px"></div></div>
+  </div>
+
+  <!-- S2 PID states -->
+  <div class="scene" id="s2">
+    <div class="kicker">2 · Reading the PID file</div>
+    <div class="title">A PID file can lie; check before trusting it</div>
+    <table class="states">
+      <tr><th>state</th><th>what the file says / what the probe sees</th><th style="text-align:right">action</th></tr>
+      <tr id="r-absent"><td>ABSENT</td><td>no file at all</td><td><span class="chip warn">spawn</span></td></tr>
+      <tr id="r-corrupt"><td>CORRUPT</td><td class="mono">{"pid": "51x0", …   cannot be parsed</td><td><span class="chip warn">spawn</span></td></tr>
+      <tr id="r-stale"><td>STALE</td><td class="mono">pid 5120 → kill(5120, 0) fails: process gone</td><td><span class="chip warn">spawn</span></td></tr>
+      <tr id="r-foreign"><td>FOREIGN</td><td class="mono">pid 5120 alive, but its command line lacks the marker</td><td><span class="chip warn">spawn</span></td></tr>
+      <tr id="r-running"><td>RUNNING</td><td class="mono">pid 5120 alive and command line carries the marker</td><td><span class="chip ok">reuse</span></td></tr>
+    </table>
+  </div>
+
+  <!-- S3 hybrid ranking -->
+  <div class="scene" id="s3">
+    <div class="kicker">3 · search_tools</div>
+    <div class="title">Query: <span class="mono">"sum two numbers"</span></div>
+    <div class="abs" style="left:64px;top:118px;font-size:18px">score = <span style="color:var(--a);font-weight:700">0.7 × semantic</span> + <span style="color:var(--b);font-weight:700">0.3 × keyword</span>   <span class="muted">(each divided by its best score first)</span></div>
+    <div id="bars"></div>
+  </div>
+
+  <!-- S4 tabular -->
+  <div class="scene" id="s4">
+    <div class="kicker">4 · Output compression</div>
+    <div class="title">Write the column names once, not on every row</div>
+    <div class="code mono" id="json" style="left:64px;top:140px;width:560px;height:330px">[
+ {<span class="rep">"name"</span>:"calculator.add",
+  <span class="rep">"score"</span>:1.0,
+  <span class="rep">"summary"</span>:"Add two numbers"},
+ {<span class="rep">"name"</span>:"calculator.multiply",
+  <span class="rep">"score"</span>:0.597,
+  <span class="rep">"summary"</span>:"Multiply two numbers"},
+ {<span class="rep">"name"</span>:"calculator.subtract",
+  <span class="rep">"score"</span>:0.371,
+  <span class="rep">"summary"</span>:"Subtract one number …"}
+]</div>
+    <div class="code mono" id="tab" style="left:656px;top:140px;width:560px;height:330px"><span class="hdr">[3]{name,score,summary}:</span>
+calculator.add,1.0,Add two numbers
+calculator.multiply,0.597,Multiply two numbers
+calculator.subtract,0.371,Subtract one …</div>
+    <div class="abs" id="tok-json" style="left:64px;top:486px;font-size:22px;font-weight:700">Ten hits as JSON: <span class="mono">498</span> tokens</div>
+    <div class="abs" id="tok-tab" style="left:656px;top:486px;font-size:22px;font-weight:700">Ten hits as a table: <span class="mono" style="color:var(--ok)">336</span> tokens <span class="chip ok" style="margin-left:6px">−32.5%</span></div>
+    <div class="abs muted" id="tok-note" style="left:64px;top:528px;font-size:16px">First three of ten rows shown. Only used when the output is 200+ characters and the table is actually smaller; decode(encode(x)) == x is tested.</div>
+  </div>
+
+  <!-- S5 failure path -->
+  <div class="scene" id="s5">
+    <div class="kicker">5 · Failure path</div>
+    <div class="title">Every mistake comes back as an answer the model can fix</div>
+    <div class="log mono" id="log">
+      <div class="ln req">→ run_tool("calculator.ad", {})</div>
+      <div class="ln err">✗ Unknown tool 'calculator.ad'. Did you mean: calculator.add, calculator.sqrt, calculator.divide?</div>
+      <div class="ln req">→ load_tools(["calculator.add"])</div>
+      <div class="ln okk">✓ inputSchema: {a: number, b: number}, required [a, b]</div>
+      <div class="ln req">→ run_tool("calculator.add", {"a": 19})</div>
+      <div class="ln err">✗ missing required argument(s): b</div>
+      <div class="ln req">→ run_tool("calculator.add", {"a": 19, "b": 23})</div>
+      <div class="ln okk">✓ {"result": 42.0}</div>
+    </div>
+  </div>
+
+  <!-- S6 shutdown -->
+  <div class="scene" id="s6">
+    <div class="kicker">6 · Graceful shutdown</div>
+    <div class="title">Stop only when asked properly, and finish what is running</div>
+    <div class="phase" id="p-serving" style="left:64px">SERVING</div>
+    <div class="arrow" style="left:314px;width:60px"></div>
+    <div class="phase" id="p-draining" style="left:374px">DRAINING</div>
+    <div class="arrow" style="left:624px;width:60px"></div>
+    <div class="phase" id="p-stopped" style="left:684px">STOPPED</div>
+    <div class="box" id="inflight"><div style="padding:8px 14px"><span class="muted" style="font-size:14px">in-flight calls</span><div id="inflight-n" class="mono" style="font-size:22px;font-weight:700">1</div></div></div>
+    <div id="ev" class="mono">
+      <div class="ln req" style="background:var(--code)">→ request_shutdown(confirmation="stop")</div>
+      <div class="ln" style="background:var(--bad-soft);color:var(--bad)">✗ accepted: false: Not shutting down. Pass confirmation='stop the gateway now'.</div>
+      <div class="ln" style="background:var(--code)">→ request_shutdown(confirmation="stop the gateway now")   while a slow call runs</div>
+      <div class="ln" style="background:var(--warn-soft);color:var(--warn)">… phase DRAINING; reply written to stdout first: "draining 1 other in-flight call(s)"</div>
+      <div class="ln" style="background:var(--bad-soft);color:var(--bad)">✗ search_tools(...) refused: gateway is draining; not accepting new calls</div>
+      <div class="ln" style="background:var(--ok-soft);color:var(--ok)">✓ slow call finishes → in-flight 0 → STOPPED → on_stopped() runs once</div>
+      <div class="ln" style="background:var(--ok-soft);color:var(--ok)">✓ release(5120): file still names pid 5120 → removed. (A file naming any other pid is left alone.)</div>
+    </div>
+  </div>
+
+  <div id="caption"></div>
+</div></div>
+<div id="controls"><button id="play" type="button">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Seek"><span id="clock">0.0s</span></div>
+<script>
+(() => {
+  const D = 35;
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const prog = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+  const ease = (f) => (f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2);
+  const win = (t, a, b, c, d) => Math.min(prog(t, a, b), 1 - prog(t, c, d));
+  const lerp = (a, b, f) => a + (b - a) * f;
+
+  const SCENES = [["s1", 0, 6.5], ["s2", 6.5, 12], ["s3", 12, 18.5], ["s4", 18.5, 23.5], ["s5", 23.5, 28.5], ["s6", 28.5, 35]];
+  const CAPTIONS = [
+    [0, 1.8, "Each editor session tries to start the gateway. They queue on an exclusive file lock."],
+    [1.8, 3.6, "A holds the lock, finds no PID file, spawns the daemon and writes the PID file atomically (temp file, then rename)."],
+    [3.6, 6.5, "B and C get the lock in turn, see a live daemon carrying the marker, and reuse it. One process, three clients."],
+    [6.5, 12, "Before reusing a PID, check it: parseable, alive, and actually ours. PIDs get recycled, so 'alive' alone is not enough."],
+    [12, 18.5, "Hybrid ranking: meaning catches paraphrases, keywords keep exact names on top. Both scaled to 0–1 before blending."],
+    [18.5, 23.5, "Lists come back as a header-once table. Measured on the example in this repo: 498 → 336 tokens for ten hits."],
+    [23.5, 28.5, "No exception escapes to the client. Typos get suggestions; missing arguments are named; the model retries and succeeds."],
+    [28.5, 35, "Shutdown needs an exact phrase. The request is itself in flight, so its reply is sent before the gateway can stop."],
+  ];
+
+  // S3 bars
+  const HITS = [["calculator.add", 1.0, 1.0, 1.0], ["calculator.multiply", 0.502, 0.82, 0.597], ["calculator.subtract", 0.384, 0.339, 0.371], ["calculator.sqrt", 0.29, 0.306, 0.295]];
+  const bars = $("bars");
+  HITS.forEach((h, i) => {
+    const row = document.createElement("div");
+    row.className = "bar-row"; row.style.top = (180 + i * 84) + "px";
+    row.innerHTML = `<div class="nm mono">${h[0]}</div><div class="track"><div class="sem"></div><div class="kw"></div></div><div class="sc mono"></div>`;
+    bars.appendChild(row); h.push(row);
+  });
+
+  function sess(id, text, cls) {
+    const st = $(id).querySelector(".st");
+    st.innerHTML = cls ? `<span class="chip ${cls}">${text}</span>` : text;
+    $(id).style.borderColor = cls === "a" ? "var(--a)" : cls === "ok" ? "var(--ok)" : "var(--line)";
+  }
+
+  function renderS1(t) {
+    // lock holder timeline: A 0.6-3.4, B 3.7-4.7, C 4.9-5.9
+    const slots = [["sA", 0.6, 3.4, 207], ["sB", 3.7, 4.7, 307], ["sC", 4.9, 5.9, 407]];
+    let holder = null;
+    slots.forEach(([id, a, b]) => { if (t >= a && t < b) holder = id; });
+    $("lock-who").textContent = holder ? "held by " + holder.replace("s", "session ") : "free";
+    $("lock").style.borderColor = holder ? "var(--a)" : "var(--line)";
+    const h = $("holder");
+    if (holder) {
+      const s = slots.find((x) => x[0] === holder);
+      const f = ease(prog(t, s[1], s[1] + 0.4));
+      h.style.left = lerp(274, 436, f) + "px"; h.style.top = lerp(s[3], 330, f) + "px"; h.style.opacity = 1;
+    } else { h.style.opacity = 0; }
+
+    const spawned = t >= 2.2, written = t >= 2.9;
+    sess("sA", t < 0.6 ? "waiting" : t < 1.2 ? "lock acquired" : t < 2.2 ? "reads PID file: ABSENT" : t < 3.4 ? "spawns pid 5120" : "using 5120", t < 0.6 ? null : t < 3.4 ? "a" : "ok");
+    sess("sB", t < 3.7 ? "waiting" : t < 4.3 ? "reads PID file" : "RUNNING: reuse 5120", t < 3.7 ? null : t < 4.3 ? "a" : "ok");
+    sess("sC", t < 4.9 ? "waiting" : t < 5.5 ? "reads PID file" : "RUNNING: reuse 5120", t < 4.9 ? null : t < 5.5 ? "a" : "ok");
+
+    const ps = $("pid-state");
+    if (!written) { ps.textContent = "ABSENT"; ps.className = "chip warn"; $("pid-file").textContent = t < 2.6 ? "(no file)" : "gateway.pid.tmp → os.replace()"; }
+    else { ps.textContent = "RUNNING"; ps.className = "chip ok"; $("pid-file").textContent = '{"pid": 5120, "marker": "toolgate-daemon",\n "started_at": 1764000000.0}'; }
+    $("pidbox").style.borderColor = written ? "var(--ok)" : "var(--line)";
+    $("daemon-st").textContent = spawned ? "pid 5120 · serving" : "not running";
+    $("daemon").style.borderColor = spawned ? "var(--ok)" : "var(--line)";
+    const users = ["A"]; if (t >= 4.3) users.push("B"); if (t >= 5.5) users.push("C");
+    $("daemon-users").textContent = spawned ? "clients: " + users.join(", ") : "";
+  }
+
+  function renderS2(t) {
+    const rows = ["r-absent", "r-corrupt", "r-stale", "r-foreign", "r-running"];
+    rows.forEach((id, i) => {
+      const a = 7.0 + i * 0.9;
+      const on = prog(t, a, a + 0.3);
+      const cur = t >= a && t < a + 0.9 || (i === 4 && t >= a);
+      const row = $(id);
+      row.style.opacity = 0.25 + 0.75 * on;
+      row.querySelectorAll("td").forEach((td) => {
+        td.style.borderColor = cur ? (i === 4 ? "var(--ok)" : "var(--warn)") : "var(--line)";
+      });
+    });
+  }
+
+  function renderS3(t) {
+    HITS.forEach((h, i) => {
+      const [, sem, kw, final, row] = h;
+      const fs = ease(prog(t, 12.8 + i * 0.35, 13.8 + i * 0.35));
+      const fk = ease(prog(t, 14.6 + i * 0.35, 15.6 + i * 0.35));
+      const W = 760;
+      row.querySelector(".sem").style.width = W * 0.7 * sem * fs + "px";
+      const kwEl = row.querySelector(".kw");
+      kwEl.style.left = W * 0.7 * sem * fs + "px";
+      kwEl.style.width = W * 0.3 * kw * fk + "px";
+      const score = 0.7 * sem * fs + 0.3 * kw * fk;
+      row.querySelector(".sc").textContent = fs > 0 ? (fk === 1 ? final : score).toFixed(3) : "";
+      row.style.opacity = prog(t, 12.4 + i * 0.2, 12.8 + i * 0.2);
+      row.querySelector(".nm").style.fontWeight = i === 0 && t > 16.4 ? "800" : "400";
+    });
+  }
+
+  function renderS4(t) {
+    $("json").style.opacity = prog(t, 18.8, 19.2);
+    $("tab").style.opacity = prog(t, 19.9, 20.3);
+    $("tok-json").style.opacity = prog(t, 20.8, 21.1);
+    $("tok-tab").style.opacity = prog(t, 21.3, 21.6);
+    $("tok-note").style.opacity = prog(t, 21.9, 22.2);
+  }
+
+  function renderS5(t) {
+    const lines = $("log").children;
+    for (let i = 0; i < lines.length; i++) lines[i].style.opacity = prog(t, 23.9 + i * 0.5, 24.15 + i * 0.5);
+  }
+
+  function renderS6(t) {
+    const lines = $("ev").children;
+    const at = [29.0, 29.6, 30.3, 30.9, 31.7, 32.6, 33.4];
+    for (let i = 0; i < lines.length; i++) lines[i].style.opacity = prog(t, at[i], at[i] + 0.25);
+    const phase = t < 30.9 ? "serving" : t < 32.6 ? "draining" : "stopped";
+    const col = { serving: "var(--ok)", draining: "var(--warn)", stopped: "var(--bad)" };
+    ["serving", "draining", "stopped"].forEach((p) => {
+      const el = $("p-" + p);
+      const on = p === phase;
+      el.style.borderColor = on ? col[p] : "var(--line)";
+      el.style.color = on ? col[p] : "var(--muted)";
+      el.style.background = on ? (p === "serving" ? "var(--ok-soft)" : p === "draining" ? "var(--warn-soft)" : "var(--bad-soft)") : "var(--panel)";
+    });
+    // in-flight: slow call (1) + shutdown request (2) from 30.3, shutdown reply leaves at 31.2, slow call ends 32.6
+    const n = t < 30.3 ? 1 : t < 31.2 ? 2 : t < 32.6 ? 1 : 0;
+    $("inflight-n").textContent = String(n);
+  }
+
+  function render(t) {
+    SCENES.forEach(([id, a, b], i) => {
+      const last = i === SCENES.length - 1;
+      $(id).style.opacity = last ? prog(t, a, a + 0.35) : win(t, a, a + 0.35, b - 0.3, b);
+    });
+    const cap = CAPTIONS.find((c) => t >= c[0] && t < c[1]) || CAPTIONS[CAPTIONS.length - 1];
+    $("caption").textContent = cap[2];
+    renderS1(t); renderS2(t); renderS3(t); renderS4(t); renderS5(t); renderS6(t);
+  }
+
+  window.__duration = D;
+  window.__seek = (t) => render(clamp(t, 0, D));
+
+  const renderMode = new URLSearchParams(location.search).has("render");
+  if (renderMode) document.documentElement.classList.add("render");
+  const stage = $("stage");
+  function fit() { stage.style.transform = `scale(${Math.min(window.innerWidth / 1280, window.innerHeight / 720)})`; }
+  window.addEventListener("resize", fit); fit();
+
+  let playing = !renderMode, t0 = performance.now(), offset = 0;
+  const scrub = $("scrub"), clock = $("clock"), btn = $("play");
+  function now() { return playing ? (offset + (performance.now() - t0) / 1000) % D : offset; }
+  function tick() {
+    const t = now();
+    render(t);
+    scrub.value = String(Math.round((t / D) * 1000));
+    clock.textContent = t.toFixed(1) + "s";
+    if (playing) requestAnimationFrame(tick);
+  }
+  btn.addEventListener("click", () => {
+    if (playing) { offset = now(); playing = false; btn.textContent = "Play"; }
+    else { t0 = performance.now(); playing = true; btn.textContent = "Pause"; requestAnimationFrame(tick); }
+  });
+  scrub.addEventListener("input", () => {
+    offset = (Number(scrub.value) / 1000) * D; t0 = performance.now();
+    if (!playing) tick();
+  });
+  render(0);
+  if (playing) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

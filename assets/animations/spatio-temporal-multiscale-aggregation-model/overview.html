@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monthly Index Overview</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #fffefb; --ink: #1a1b1e; --muted: #5b5f66; --line: #e0dcd2; --line-2: #c8c2b5;
+    --accent: #125e50; --accent-soft: #e0ede7;
+    --pa: #2f6fd6; --pb: #7d56c2; --pc: #c0631a; --bad: #b03f17; --bad-soft: #f9e6de;
+    --ctrl: rgba(20, 22, 28, 0.84); --ctrl-ink: #f2f2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121416; --panel: #181b1e; --ink: #ebe8e1; --muted: #a1a5ac; --line: #2a2f34; --line-2: #3b4147;
+      --accent: #6fc9ae; --accent-soft: #17302a;
+      --pa: #6c9cf0; --pb: #a888ec; --pc: #e79a55; --bad: #ef7563; --bad-soft: #3d201c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121416; --panel: #181b1e; --ink: #ebe8e1; --muted: #a1a5ac; --line: #2a2f34; --line-2: #3b4147;
+    --accent: #6fc9ae; --accent-soft: #17302a;
+    --pa: #6c9cf0; --pb: #a888ec; --pc: #e79a55; --bad: #ef7563; --bad-soft: #3d201c;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { width: 1280px; height: 720px; position: relative; flex: none; background: var(--bg); }
+  svg { display: block; }
+  text { fill: var(--ink); }
+  .muted { fill: var(--muted); }
+  .h1 { font-size: 38px; font-weight: 700; letter-spacing: -0.4px; }
+  .h2 { font-size: 21px; }
+  .lbl { font-size: 20px; font-weight: 650; }
+  .small { font-size: 16px; }
+  .tiny { font-size: 14px; }
+  .panel { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .axis { stroke: var(--line-2); stroke-width: 1.5; }
+  .grid { stroke: var(--line); stroke-width: 1; }
+  #controls { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    background: var(--ctrl); color: var(--ctrl-ink); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 5; }
+  #controls button { background: none; border: 1px solid rgba(255,255,255,.35); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; min-width: 64px; }
+  #controls input { width: min(52vw, 520px); }
+  #controls span { font-variant-numeric: tabular-nums; min-width: 84px; text-align: right; }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+<svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" role="img"
+     aria-label="Animated overview: monthly productivity maps are summarised per parcel, built into a history, and each month is compared with the same month in earlier years to flag unusual change">
+  <defs>
+    <linearGradient id="ramp-grad" x1="0" x2="1" y1="0" y2="0"></linearGradient>
+  </defs>
+
+  <text id="headline" class="h1" x="80" y="88"></text>
+  <text id="subline" class="h2 muted" x="80" y="126"></text>
+
+  <!-- Beat 1: a stack of monthly maps arriving -->
+  <g id="stack"></g>
+
+  <!-- Map -->
+  <g id="map">
+    <rect class="panel" x="84" y="174" width="448" height="448" rx="14"/>
+    <g id="cells"></g>
+    <text id="map-month" class="lbl" x="532" y="666" text-anchor="end"></text>
+    <g id="parcels"></g>
+    <g id="legend" transform="translate(100,646)">
+      <rect x="0" y="0" width="220" height="12" rx="6" fill="url(#ramp-grad)"/>
+      <text class="tiny muted" x="0" y="34">low</text>
+      <text class="tiny muted" x="220" y="34" text-anchor="end">high productivity</text>
+    </g>
+  </g>
+
+  <!-- Chart -->
+  <g id="chart">
+    <rect class="panel" x="580" y="174" width="636" height="448" rx="14"/>
+    <text class="small muted" x="604" y="206">Average per parcel, month by month</text>
+    <g id="chart-grid"></g>
+    <path id="band" fill="var(--bad-soft)" stroke="none"/>
+    <path id="band-edge" fill="none" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="5 5"/>
+    <g id="lines"></g>
+    <line id="cursor" class="axis" y1="262" y2="566" stroke-dasharray="3 5"/>
+    <g id="flags"></g>
+    <g id="flag-note">
+      <rect x="900" y="186" width="300" height="62" rx="10" fill="var(--panel)" stroke="var(--bad)" stroke-width="2"/>
+      <text class="small" x="918" y="212" style="fill: var(--bad)" font-weight="700">Parcel C: unusually low</text>
+      <text class="tiny muted" x="918" y="234">below its normal range since March</text>
+    </g>
+    <text id="band-label" class="tiny" x="640" y="0" style="fill: var(--bad)"></text>
+  </g>
+
+  <!-- Beat 6 chips -->
+  <g id="chips"></g>
+</svg>
+</div></div>
+<div id="controls"><button id="play" type="button">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline"><span id="clock">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 17.5;
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, attrs, parent) => {
+    const node = document.createElementNS(NS, tag);
+    for (const k in attrs) node.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(node);
+    return node;
+  };
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const window01 = (t, a, b, c, d) => Math.min(seg(t, a, b), 1 - seg(t, c, d));
+
+  // Deterministic pseudo-random numbers.
+  function mulberry(seed) {
+    return () => {
+      seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+      let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---- colour ramp (light/dark aware) ----
+  const isDark = () => {
+    const forced = document.documentElement.getAttribute("data-theme");
+    if (forced) return forced === "dark";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  };
+  const RAMPS = {
+    light: [[0, [241, 234, 214]], [0.35, [207, 224, 180]], [0.65, [111, 174, 132]], [1, [15, 90, 69]]],
+    dark: [[0, [34, 38, 31]], [0.35, [47, 74, 58]], [0.65, [63, 143, 108]], [1, [155, 227, 192]]],
+  };
+  function ramp(v) {
+    const stops = isDark() ? RAMPS.dark : RAMPS.light;
+    v = clamp(v, 0, 1);
+    for (let i = 1; i < stops.length; i++) {
+      if (v <= stops[i][0]) {
+        const [a, ca] = stops[i - 1], [b, cb] = stops[i];
+        const f = (v - a) / (b - a);
+        return `rgb(${ca.map((c, j) => Math.round(c + (cb[j] - c) * f)).join(",")})`;
+      }
+    }
+    return `rgb(${stops[stops.length - 1][1].join(",")})`;
+  }
+  function paintLegend() {
+    const g = $("ramp-grad");
+    g.innerHTML = "";
+    for (let i = 0; i <= 10; i++) el("stop", { offset: i / 10, "stop-color": ramp(i / 10) }, g);
+  }
+
+  // ---- synthetic world ----
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const N = 36; // Oct 2021 .. Sep 2024
+  const monthAt = (i) => { const k = 2021 * 12 + 9 + i; return { y: Math.floor(k / 12), m: (k % 12) + 1 }; };
+  const label = (i) => { const { y, m } = monthAt(i); return `${MONTHS[m - 1]} ${y}`; };
+  const season = (m) => 0.52 + 0.38 * Math.sin(((m - 4) / 12) * 2 * Math.PI);
+  const rnd = mulberry(11);
+  const weather = Array.from({ length: N }, () => 1 + (rnd() - 0.5) * 0.09);
+  const DROP_FROM = 29; // Mar 2024
+  const BASE = { A: 0.97, B: 0.86, C: 0.92 };
+  const value = (p, i) => {
+    const { m } = monthAt(i);
+    let v = BASE[p] * season(m) * weather[i];
+    if (p === "C" && i >= DROP_FROM) v *= 0.6;
+    return clamp(v, 0, 1);
+  };
+
+  // ---- map ----
+  const GX = 100, GY = 190, CELL = 26, GN = 16;
+  const trnd = mulberry(5);
+  const texture = [];
+  for (let r = 0; r < GN; r++) for (let c = 0; c < GN; c++)
+    texture.push(0.86 + 0.14 * Math.sin(c / 2.6) * Math.cos(r / 3.1) + (trnd() - 0.5) * 0.08);
+  const PARCELS = {
+    A: [[1.5, 1.5], [7, 1.5], [7, 6.5], [1.5, 6.5]],
+    B: [[9, 1.2], [14.8, 1.8], [14.2, 7], [10, 6.4]],
+    C: [[1.5, 9], [8.5, 9], [8.5, 11.5], [5, 11.5], [5, 14.8], [1.5, 14.8]],
+  };
+  function inside(poly, x, y) {
+    let ok = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) ok = !ok;
+    }
+    return ok;
+  }
+  const cellParcel = [];
+  const cells = [];
+  for (let r = 0; r < GN; r++) for (let c = 0; c < GN; c++) {
+    cells.push(el("rect", { x: GX + c * CELL, y: GY + r * CELL, width: CELL - 1, height: CELL - 1, rx: 2 }, $("cells")));
+    cellParcel.push(inside(PARCELS.C, c + 0.5, r + 0.5) ? "C" : "");
+  }
+  function paintMap(i, reveal) {
+    const { m } = monthAt(i);
+    for (let k = 0; k < cells.length; k++) {
+      const r = Math.floor(k / GN), c = k % GN;
+      let v = texture[k] * season(m) * weather[i];
+      if (cellParcel[k] === "C" && i >= DROP_FROM && r >= 11) v *= 0.45;
+      cells[k].setAttribute("fill", ramp(v));
+      const diag = (r + c) / (2 * GN - 2);
+      cells[k].setAttribute("opacity", clamp((reveal - diag * 0.7) / 0.3, 0, 1));
+    }
+  }
+  const px = ([gx, gy]) => [GX + gx * CELL, GY + gy * CELL];
+  const parcelEls = {};
+  const COLOURS = { A: "var(--pa)", B: "var(--pb)", C: "var(--pc)" };
+  const LABEL_AT = { A: [4.25, 4.0], B: [12.0, 4.2], C: [3.25, 12.2] };
+  for (const p of Object.keys(PARCELS)) {
+    const d = "M" + PARCELS[p].map((q) => px(q).join(",")).join(" L") + " Z";
+    const g = el("g", {}, $("parcels"));
+    const path = el("path", { d, fill: "none", stroke: COLOURS[p], "stroke-width": 4, "stroke-linejoin": "round" }, g);
+    const len = path.getTotalLength();
+    path.setAttribute("stroke-dasharray", `${len} ${len}`);
+    const [lx, ly] = px(LABEL_AT[p]);
+    const badge = el("g", { transform: `translate(${lx},${ly})` }, g);
+    el("rect", { x: -44, y: -26, width: 88, height: 52, rx: 10, fill: "var(--panel)", stroke: COLOURS[p], "stroke-width": 2 }, badge);
+    el("text", { x: 0, y: -5, "text-anchor": "middle", class: "small", "font-weight": 700 }, badge).textContent = `Parcel ${p}`;
+    const val = el("text", { x: 0, y: 16, "text-anchor": "middle", class: "small muted" }, badge);
+    parcelEls[p] = { path, len, badge, val };
+  }
+
+  // ---- stack of monthly maps (beat 1) ----
+  const stack = [];
+  const STACK_LABELS = ["Jan 2016", "Feb 2016", "Mar 2016", "…", "Aug 2024", "Sep 2024"];
+  STACK_LABELS.forEach((lab, s) => {
+    const g = el("g", {}, $("stack"));
+    el("rect", { x: 0, y: 0, width: 150, height: 150, rx: 10, fill: "var(--panel)", stroke: "var(--line-2)", "stroke-width": 2 }, g);
+    const m = s === 3 ? 0 : [1, 2, 3, 0, 8, 9][s];
+    if (s !== 3) {
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++)
+        el("rect", { x: 9 + c * 16.5, y: 9 + r * 16.5, width: 15.5, height: 15.5, rx: 2, fill: ramp(texture[r * GN * 2 + c * 2] * season(m)) }, g);
+    } else {
+      el("text", { x: 75, y: 90, "text-anchor": "middle", class: "h1 muted" }, g).textContent = "…";
+    }
+    el("text", { x: 75, y: 178, "text-anchor": "middle", class: "small muted" }, g).textContent = lab;
+    stack.push(g);
+  });
+
+  // ---- chart ----
+  const CX0 = 640, CX1 = 1180, CY0 = 566, CY1 = 276;
+  const xAt = (i) => CX0 + ((CX1 - CX0) * i) / (N - 1);
+  const yAt = (v) => CY0 - (CY0 - CY1) * v;
+  for (let k = 0; k <= 4; k++) {
+    const y = yAt(k / 4);
+    el("line", { x1: CX0, x2: CX1, y1: y, y2: y, class: "grid" }, $("chart-grid"));
+  }
+  for (let i = 0; i < N; i++) {
+    const { y, m } = monthAt(i);
+    if (m === 1) {
+      el("line", { x1: xAt(i), x2: xAt(i), y1: CY0, y2: CY0 + 8, class: "axis" }, $("chart-grid"));
+      el("text", { x: xAt(i), y: CY0 + 30, "text-anchor": "middle", class: "tiny muted" }, $("chart-grid")).textContent = String(y);
+    }
+  }
+  el("line", { x1: CX0, x2: CX1, y1: CY0, y2: CY0, class: "axis" }, $("chart-grid"));
+  const lineEls = {};
+  for (const p of Object.keys(BASE)) {
+    const d = "M" + Array.from({ length: N }, (_, i) => `${xAt(i).toFixed(1)},${yAt(value(p, i)).toFixed(1)}`).join(" L");
+    const path = el("path", { d, fill: "none", stroke: COLOURS[p], "stroke-width": 3, "stroke-linejoin": "round", "stroke-linecap": "round" }, $("lines"));
+    const len = path.getTotalLength();
+    path.setAttribute("stroke-dasharray", `${len} ${len}`);
+    const tag = el("text", { class: "small", "font-weight": 700, style: `fill: ${COLOURS[p]}` }, $("lines"));
+    tag.textContent = p;
+    lineEls[p] = { path, len, tag };
+  }
+  // "Normal range" for C, from the same months in earlier years.
+  const expected = (i) => BASE.C * season(monthAt(i).m);
+  const upper = Array.from({ length: N }, (_, i) => yAt(expected(i) * 1.09));
+  const lower = Array.from({ length: N }, (_, i) => yAt(expected(i) * 0.91));
+  $("band").setAttribute("d",
+    "M" + upper.map((y, i) => `${xAt(i).toFixed(1)},${y.toFixed(1)}`).join(" L") +
+    " L" + lower.map((y, i) => `${xAt(i).toFixed(1)},${y.toFixed(1)}`).reverse().join(" L") + " Z");
+  $("band-edge").setAttribute("d", "M" + lower.map((y, i) => `${xAt(i).toFixed(1)},${y.toFixed(1)}`).join(" L"));
+  const flagDots = [];
+  for (let i = DROP_FROM; i < N; i++)
+    flagDots.push(el("circle", { cx: xAt(i), cy: yAt(value("C", i)), r: 6, fill: "var(--bad)", stroke: "var(--panel)", "stroke-width": 2 }, $("flags")));
+
+  // ---- closing chips ----
+  const CHIPS = ["Runs itself on the 1st of each month", "Rebuilds history back to 2016", "Safe to re-run, any time"];
+  const chipEls = CHIPS.map((text, k) => {
+    const g = el("g", {}, $("chips"));
+    const w = 340, x = 80 + k * (w + 30);
+    el("rect", { x, y: 0, width: w, height: 56, rx: 28, fill: "var(--accent-soft)", stroke: "var(--accent)", "stroke-width": 2 }, g);
+    el("circle", { cx: x + 30, cy: 28, r: 8, fill: "var(--accent)" }, g);
+    el("text", { x: x + 50, y: 34, class: "small", "font-weight": 650 }, g).textContent = text;
+    return g;
+  });
+
+  // ---- beats ----
+  const BEATS = [
+    [0.0, 2.8, "Every month, a new map arrives.", "Computed from weather data: one map per month."],
+    [2.8, 5.4, "Each map scores the land, pixel by pixel.", "Darker green means more productive vegetation."],
+    [5.4, 8.4, "Draw each parcel and summarise what is inside.", "Pixels roll up to a parcel, and parcels to one cluster."],
+    [8.4, 11.6, "Month after month, a history builds up.", "The same few numbers, every month, for every parcel."],
+    [11.6, 14.6, "Then ask: is this normal for the time of year?", "Each month is compared with the same month in earlier years."],
+    [14.6, DURATION, "Fresh answers every month, without anyone pressing a button.", "A scheduled job does the monthly run; a backfill covers the past."],
+  ];
+
+  function render(t) {
+    t = clamp(t, 0, DURATION);
+    // Headline crossfade
+    const beat = BEATS.find((b) => t >= b[0] && t < b[1]) || BEATS[BEATS.length - 1];
+    const hl = Math.min(seg(t, beat[0], beat[0] + 0.35), beat === BEATS[BEATS.length - 1] ? 1 : 1 - seg(t, beat[1] - 0.25, beat[1]));
+    $("headline").textContent = beat[2];
+    $("subline").textContent = beat[3];
+    $("headline").setAttribute("opacity", hl);
+    $("subline").setAttribute("opacity", hl);
+
+    // Beat 1: stack slides in, then collapses into the map.
+    const stackOut = seg(t, 2.6, 3.4);
+    stack.forEach((g, s) => {
+      const p = ease(seg(t, 0.2 + s * 0.3, 0.75 + s * 0.3));
+      const x = 120 + s * 175, y = 300 + (1 - p) * 60;
+      const gx = 100 + 120, gy = 330;
+      const fx = x + (gx - x) * ease(stackOut), fy = y + (gy - y) * ease(stackOut);
+      g.setAttribute("transform", `translate(${fx},${fy})`);
+      g.setAttribute("opacity", p * (1 - stackOut));
+    });
+
+    // Map
+    const mapIn = seg(t, 2.9, 4.6);
+    $("map").setAttribute("opacity", Math.min(1, mapIn * 3));
+    let mi = N - 1;
+    const draw = ease(seg(t, 8.6, 11.2));
+    if (t >= 8.4 && t < 11.6) mi = Math.round(draw * (N - 1));
+    paintMap(mi, mapIn);
+    $("map-month").textContent = label(mi);
+    $("legend").setAttribute("opacity", seg(t, 4.0, 4.6));
+
+    // Parcels outline + values
+    for (const p of Object.keys(PARCELS)) {
+      const { path, len, badge, val } = parcelEls[p];
+      const k = ["A", "B", "C"].indexOf(p);
+      const d = ease(seg(t, 5.6 + k * 0.35, 6.6 + k * 0.35));
+      path.setAttribute("stroke-dashoffset", len * (1 - d));
+      const flagged = t >= 11.9 && p === "C";
+      const pulse = flagged ? 0.5 + 0.5 * Math.sin((t - 11.9) * 6) : 0;
+      path.setAttribute("stroke", flagged ? "var(--bad)" : COLOURS[p]);
+      path.setAttribute("stroke-width", 4 + pulse * 2);
+      badge.setAttribute("opacity", seg(t, 6.9 + k * 0.3, 7.3 + k * 0.3));
+      val.textContent = `avg ${value(p, mi).toFixed(2)}`;
+    }
+
+    // Chart
+    $("chart").setAttribute("opacity", seg(t, 8.2, 8.7));
+    for (const p of Object.keys(BASE)) {
+      const { path, len, tag } = lineEls[p];
+      path.setAttribute("stroke-dashoffset", len * (1 - draw));
+      const dim = p !== "C" ? 1 - 0.75 * seg(t, 11.7, 12.2) : 1;
+      path.setAttribute("opacity", dim);
+      const pt = path.getPointAtLength(len * draw);
+      tag.setAttribute("x", pt.x + 10);
+      tag.setAttribute("y", pt.y + 6 + (p === "A" ? -10 : p === "B" ? 6 : 0));
+      tag.setAttribute("opacity", draw > 0.02 ? dim : 0);
+    }
+    $("cursor").setAttribute("x1", xAt(mi));
+    $("cursor").setAttribute("x2", xAt(mi));
+    $("cursor").setAttribute("opacity", t >= 8.4 && t < 11.6 ? 1 : 0);
+    const bandIn = seg(t, 11.9, 12.8);
+    $("band").setAttribute("opacity", bandIn * 0.9);
+    $("band-edge").setAttribute("opacity", bandIn);
+    $("band-label").setAttribute("opacity", 0);
+    flagDots.forEach((dot, k) => dot.setAttribute("opacity", seg(t, 12.6 + k * 0.12, 12.8 + k * 0.12)));
+    $("flag-note").setAttribute("opacity", seg(t, 13.2, 13.7));
+
+    // Closing chips
+    chipEls.forEach((g, k) => {
+      const p = ease(seg(t, 14.9 + k * 0.35, 15.5 + k * 0.35));
+      g.setAttribute("transform", `translate(0,${652 + (1 - p) * 20})`);
+      g.setAttribute("opacity", p);
+    });
+    $("legend").setAttribute("opacity", Math.min(seg(t, 4.0, 4.6), 1 - seg(t, 14.6, 15.0)));
+    $("map-month").setAttribute("opacity", 1 - seg(t, 14.6, 15.0));
+  }
+
+  // ---- player ----
+  const params = new URLSearchParams(location.search);
+  const renderMode = params.get("render") === "1";
+  if (renderMode) document.documentElement.classList.add("render");
+  function fit() {
+    const s = renderMode ? 1 : Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    $("stage").style.transform = `scale(${s})`;
+  }
+  window.addEventListener("resize", fit);
+  fit();
+  paintLegend();
+
+  let playing = !renderMode, origin = performance.now(), current = 0;
+  const scrub = $("scrub"), btn = $("play"), clock = $("clock");
+  function show(t) {
+    current = t;
+    render(t);
+    scrub.value = Math.round((t / DURATION) * 1000);
+    clock.textContent = `${t.toFixed(1)} s`;
+  }
+  function tick(now) {
+    if (playing) show(((now - origin) / 1000) % DURATION);
+    requestAnimationFrame(tick);
+  }
+  btn.addEventListener("click", () => {
+    playing = !playing;
+    btn.textContent = playing ? "Pause" : "Play";
+    if (playing) origin = performance.now() - current * 1000;
+  });
+  scrub.addEventListener("input", () => {
+    playing = false;
+    btn.textContent = "Play";
+    show((scrub.value / 1000) * DURATION);
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { paintLegend(); render(current); });
+
+  window.__duration = DURATION;
+  window.__poster = 8.1; // a settled frame near 40% for the still image
+  window.__seek = (t) => { playing = false; show(t); };
+  show(0);
+  if (!renderMode) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

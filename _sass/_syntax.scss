@@ -1,0 +1,34 @@
+// Rouge token colours. Values come from the --tok-* tokens so light and dark
+// themes both meet AA against --code-bg.
+.highlight {
+  color: var(--code-ink);
+
+  .c, .ch, .cd, .cm, .cpf, .c1, .cs { color: var(--tok-comment); font-style: italic; }
+  .cp { color: var(--tok-keyword); }
+  .err { color: var(--warn-edge); }
+
+  .k, .kc, .kd, .kn, .kp, .kr, .kv, .ow { color: var(--tok-keyword); }
+  .kt { color: var(--tok-class); }
+
+  .s, .sa, .sb, .sc, .dl, .s2, .sh, .s1, .sx, .sr, .ss { color: var(--tok-string); }
+  .sd { color: var(--tok-comment); font-style: italic; }
+  .se, .si { color: var(--tok-builtin); }
+
+  .m, .mb, .mf, .mh, .mi, .il, .mo, .mx { color: var(--tok-number); }
+
+  .nf, .fm { color: var(--tok-func); }
+  .nc, .nn, .ne { color: var(--tok-class); }
+  .nb, .bp, .vc, .vg { color: var(--tok-builtin); }
+  .nd, .na, .nt, .nl { color: var(--tok-attr); }
+  .no, .vi, .nv { color: var(--tok-number); }
+  .n, .nx, .py { color: var(--code-ink); }
+
+  .o, .p { color: var(--tok-punct); }
+
+  .gd { background: var(--tok-del-bg); display: inline-block; width: 100%; }
+  .gi { background: var(--tok-ins-bg); display: inline-block; width: 100%; }
+  .gh, .gu { color: var(--tok-func); font-weight: 600; }
+  .ge { font-style: italic; }
+  .gs { font-weight: 700; }
+  .w { color: inherit; }
+}

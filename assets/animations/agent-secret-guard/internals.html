@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secret guard internals</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd; --code: #f1efe9;
+    --amber: #b8730c; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57; --ok-soft: #dff1e6;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843; --code: #252932;
+      --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a; --ok-soft: #1b3326;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+  .label { font-size: 14px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 12px; }
+  .code { background: var(--code); border-radius: 10px; padding: 14px 16px; font-size: 17px; line-height: 1.55; white-space: pre; }
+  .scene { position: absolute; left: 0; right: 0; top: 118px; height: 460px; }
+  .chip { display: inline-block; border-radius: 8px; padding: 2px 8px; margin: 0 4px 6px 0; font-size: 16px; border: 1.5px solid var(--line); background: var(--panel); }
+  .hit { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+  .okc { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+  .secret { color: var(--red); background: var(--red-soft); border-radius: 5px; padding: 0 4px; }
+  .red { color: var(--teal); background: var(--teal-soft); border-radius: 5px; padding: 0 4px; }
+  .badge { display: inline-block; font-weight: 700; border-radius: 10px; padding: 8px 14px; font-size: 18px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; font-size: 17px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--line); }
+  #caption { left: 70px; right: 70px; top: 606px; height: 84px; display: flex; align-items: center; justify-content: center;
+    text-align: center; font-size: 26px; line-height: 1.3; font-weight: 500; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center; gap: 12px;
+    padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
+    color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div class="abs label" style="left:44px; top:28px;">agent-secret-guard · internals (reimplementation)</div>
+
+  <!-- Lifecycle track -->
+  <svg class="abs" style="left:44px; top:58px" width="1192" height="48" viewBox="0 0 1192 48" aria-hidden="true">
+    <line x1="20" y1="24" x2="1172" y2="24" stroke="var(--line)" stroke-width="3"/>
+    <line id="trackfill" x1="20" y1="24" x2="20" y2="24" stroke="var(--ink)" stroke-width="3"/>
+  </svg>
+  <div id="st0" class="abs badge" style="left:60px; top:64px; font-size:15px; padding:6px 12px;">PreToolUse</div>
+  <div id="st1" class="abs badge" style="left:330px; top:64px; font-size:15px; padding:6px 12px;">tool runs</div>
+  <div id="st2" class="abs badge" style="left:560px; top:64px; font-size:15px; padding:6px 12px;">PostToolUse</div>
+  <div id="st3" class="abs badge" style="left:850px; top:64px; font-size:15px; padding:6px 12px;">SessionEnd</div>
+  <div id="st4" class="abs badge" style="left:1066px; top:64px; font-size:15px; padding:6px 12px;">bypasses</div>
+
+  <!-- Scene A: PreToolUse guard -->
+  <div id="sA" class="scene">
+    <div class="abs card" style="left:44px; top:0; width:380px; height:440px; padding:20px;">
+      <div class="h">stdin event</div>
+      <div class="code mono" style="font-size:15px;">{
+  "tool_name": "Bash",
+  "tool_input": {
+    "command":
+  "<span id="aCmd"></span>"
+  }
+}</div>
+      <div class="abs" style="left:20px; right:20px; bottom:20px; font-size:16px; color:var(--muted); line-height:1.45;">
+        The agent runtime pipes one JSON event to the hook before the tool runs.</div>
+    </div>
+    <div class="abs card" style="left:450px; top:0; width:420px; height:440px; padding:20px;">
+      <div class="h">split, then match words</div>
+      <div class="mono" style="font-size:15px; color:var(--muted); margin-bottom:8px;">segments on  &amp;&amp;  ||  |  ;</div>
+      <div id="aSeg" style="min-height:120px;"></div>
+      <div class="mono" style="font-size:15px; color:var(--muted); margin:10px 0 8px;">rules</div>
+      <div class="row" id="aR1"><span class="dot"></span><span class="mono">print-secret-var</span></div>
+      <div class="row" id="aR2"><span class="dot"></span><span class="mono">dump-environment</span></div>
+      <div class="row" id="aR3"><span class="dot"></span><span class="mono">read-secret-file</span></div>
+    </div>
+    <div class="abs card" style="left:896px; top:0; width:340px; height:440px; padding:20px;">
+      <div class="h">verdict</div>
+      <div id="aV" class="badge"></div>
+      <div id="aErr" class="code mono" style="margin-top:16px; font-size:14px; white-space:normal;"></div>
+    </div>
+  </div>
+
+  <!-- Scene B: PostToolUse scanner -->
+  <div id="sB" class="scene">
+    <div class="abs card" style="left:44px; top:0; width:460px; height:440px; padding:20px;">
+      <div class="h">tool_response</div>
+      <div class="code mono" style="font-size:15px; white-space:normal; line-height:1.7;">
+        connecting as svc-reader…<br>
+        password: <span id="bV1">correct-horse-…-fake</span><br>
+        callback auth <span id="bV2">Y29ycmVjdC1ob3Jz…</span><br>
+        github: <span id="bV3">ghp_FAKEaaaa…bbbb</span><br>
+        build id 123e4567-e89b-12d3-…<br>
+        ok
+      </div>
+      <div class="h" style="margin-top:18px;">known values (from env names)</div>
+      <div class="mono" style="font-size:15px; line-height:1.6;">
+        <span class="chip">API_TOKEN</span><span class="chip">DB_PASSWORD</span><span class="chip" style="opacity:.5; text-decoration:line-through">HOME</span><br>
+        <span style="color:var(--muted)">each as raw · url-quoted · base64</span>
+      </div>
+    </div>
+    <div class="abs card" style="left:528px; top:0; width:330px; height:440px; padding:20px;">
+      <div class="h">scan order</div>
+      <div class="row" id="bP1"><span class="dot"></span>1. exact known values</div>
+      <div class="row" id="bP2"><span class="dot"></span>2. allowlist (UUID, SHA)</div>
+      <div class="row" id="bP3"><span class="dot"></span>3. 15 format rules</div>
+      <div class="h" style="margin-top:22px;">findings</div>
+      <div id="bF" class="mono" style="font-size:15px; line-height:1.7;"></div>
+    </div>
+    <div class="abs card" style="left:882px; top:0; width:354px; height:440px; padding:20px;">
+      <div class="h">hook output</div>
+      <div id="bOut" class="code mono" style="font-size:13.5px; white-space:normal; line-height:1.5;">{"hookSpecificOutput": {<br>&nbsp;"additionalContext":<br>&nbsp;"Possible secret in the last tool call (known-value x2, github-token x1). Do not repeat, copy or summarise the value."}}</div>
+      <div id="bNote" style="margin-top:16px; font-size:16px; line-height:1.45; color:var(--muted);">
+        The output is already in context. This layer can only warn: it never echoes the value back.</div>
+    </div>
+  </div>
+
+  <!-- Scene C: SessionEnd scrub -->
+  <div id="sC" class="scene">
+    <div class="abs card" style="left:44px; top:0; width:560px; height:440px; padding:20px;">
+      <div class="h">transcript.jsonl</div>
+      <div class="code mono" style="font-size:14px; white-space:normal; line-height:2.1;">
+        <div id="cL1">{"type":"user","text":"run deploy"}</div>
+        <div id="cL2">{"content":[{"text":"pw <span id="cS1" class="secret">correct-horse-…</span>"}]}</div>
+        <div id="cL3">{"type":"assistant","text":"done"}</div>
+        <div id="cL4">{"text":"key <span id="cS2" class="secret">ghp_FAKEaaaa…</span>"}</div>
+        <div id="cL5">not json: partial line…</div>
+      </div>
+      <div id="cBar" class="abs" style="left:20px; top:62px; width:4px; height:34px; border-radius:2px; background:var(--teal);"></div>
+    </div>
+    <div class="abs card" style="left:628px; top:0; width:608px; height:440px; padding:20px;">
+      <div class="h">per line</div>
+      <div class="row" id="cP1"><span class="dot"></span><span>json.loads → walk every string → redact → json.dumps</span></div>
+      <div class="row" id="cP2"><span class="dot"></span><span>escaped values (<span class="mono">\"</span>, <span class="mono">\\</span>) are matched decoded</span></div>
+      <div class="row" id="cP3"><span class="dot"></span><span>unchanged lines keep their exact bytes</span></div>
+      <div class="row" id="cP4"><span class="dot"></span><span>not JSON → plain-text redaction fallback</span></div>
+      <div class="h" style="margin-top:22px;">write</div>
+      <svg width="560" height="120" viewBox="0 0 560 120" aria-hidden="true">
+        <rect x="0" y="34" width="150" height="52" rx="10" fill="var(--code)" stroke="var(--line)"/>
+        <text x="75" y="66" text-anchor="middle" font-size="16" fill="var(--ink)" class="mono">mkstemp</text>
+        <rect x="205" y="34" width="150" height="52" rx="10" fill="var(--code)" stroke="var(--line)"/>
+        <text x="280" y="66" text-anchor="middle" font-size="16" fill="var(--ink)" class="mono">chmod same</text>
+        <rect x="410" y="34" width="150" height="52" rx="10" fill="var(--code)" stroke="var(--line)"/>
+        <text x="485" y="66" text-anchor="middle" font-size="16" fill="var(--ink)" class="mono">os.replace</text>
+        <line x1="150" y1="60" x2="205" y2="60" stroke="var(--muted)" stroke-width="2"/>
+        <line x1="355" y1="60" x2="410" y2="60" stroke="var(--muted)" stroke-width="2"/>
+        <circle id="cDot" cx="0" cy="104" r="8" fill="var(--teal)"/>
+      </svg>
+      <div id="cRep" class="mono" style="font-size:16px; margin-top:8px; color:var(--teal);">[secret-guard] scrubbed 2/5 lines (known-value 1, github-token 1)</div>
+    </div>
+  </div>
+
+  <!-- Scene D: failure paths -->
+  <div id="sD" class="scene">
+    <div class="abs card" style="left:44px; top:0; width:580px; height:440px; padding:20px;">
+      <div class="h">a bypass: the guard reads words, not programs</div>
+      <div class="code mono" style="font-size:15px; white-space:normal;">python3 -c 'import os; print(os.environ["API_TOKEN"])'</div>
+      <div id="dV" class="badge" style="margin-top:14px; background:var(--ok-soft); color:var(--ok);">guard: allowed (exit 0)</div>
+      <div id="dLeak" class="code mono" style="margin-top:14px; font-size:15px; white-space:normal;">stdout: <span class="secret">correct-horse-…</span></div>
+      <div id="dCatch" style="margin-top:14px; font-size:17px; line-height:1.45;">
+        Layer 2 still matches the known value and warns. Layer 3 still scrubs it at rest. A value the guard misses can still reach the model.</div>
+      <div id="dX" class="mono" style="margin-top:14px; font-size:15px; color:var(--muted);">tests/test_bypass_catalogue.py · xfail(strict=True)</div>
+    </div>
+    <div class="abs card" style="left:648px; top:0; width:588px; height:440px; padding:20px;">
+      <div class="h">fail open, never brick the session</div>
+      <div class="code mono" style="font-size:15px;">stdin: {not json</div>
+      <div id="dE" style="margin-top:14px;">
+        <div class="row"><span class="badge" style="background:var(--amber-soft); color:var(--amber); min-width:92px; text-align:center;">exit 1</span><span>non-blocking error, session carries on</span></div>
+        <div class="row" style="opacity:.55;"><span class="badge" style="background:var(--red-soft); color:var(--red); min-width:92px; text-align:center;">exit 2</span><span>reserved for a deliberate block</span></div>
+      </div>
+      <div id="dT" style="margin-top:16px; font-size:17px; line-height:1.45;">
+        A guard bug that blocked every call would get the hook switched off. Silent failure is the other risk, so end-to-end tests run the real entry point as a subprocess.</div>
+    </div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 34;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const op = (id, v) => { $(id).style.opacity = clamp(v).toFixed(3); };
+  const rise = (id, p, dy = 12) => { op(id, p); $(id).style.transform = `translateY(${lerp(dy, 0, p).toFixed(1)}px)`; };
+  const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+  // Scene windows [in, out].
+  const SCENES = { sA: [0.2, 12.0], sB: [12.0, 20.5], sC: [20.5, 27.5], sD: [27.5, DURATION + 1] };
+  const STATIONS = [[0.2, 12.0], [11.0, 12.0], [12.0, 20.5], [20.5, 27.5], [27.5, DURATION + 1]];
+  const ACCENT = ["--amber", "--muted", "--blue", "--teal", "--red"];
+
+  const CAPTIONS = [
+    [0.0, 3.0, "Hooks: the runtime calls an external program around every tool call. Shown: the from-scratch reimplementation."],
+    [3.0, 6.5, "PreToolUse guard: split the command on shell operators, then match words against three rules."],
+    [6.5, 9.2, "A match exits with code 2. The call is refused and the reason is shown to the model."],
+    [9.2, 12.0, "Loading a secret is fine; printing one is not. This command passes untouched."],
+    [12.0, 16.0, "PostToolUse detector: exact known values first, in raw, URL-quoted and base64 forms."],
+    [16.0, 20.5, "Then the allowlist and 15 format rules. The finding names the rule, never the value."],
+    [20.5, 24.2, "SessionEnd scrub: decode each JSON line, redact inside every string, re-encode."],
+    [24.2, 27.5, "Write to a temp file, keep the file mode, swap atomically. Clean lines stay byte-identical."],
+    [27.5, 31.0, "Failure path: an interpreter one-liner walks past the guard. The later layers are the net."],
+    [31.0, DURATION, "Malformed input fails open with exit 1. Heuristic defence in depth, not a security boundary."],
+  ];
+
+  const CMD_BLOCK = "echo $API_TOKEN";
+  const CMD_ALLOW = "set -a && source .env && ./run";
+
+  function render(t) {
+    // Scenes.
+    for (const [id, [a, b]] of Object.entries(SCENES)) {
+      const p = Math.min(E(t, a, a + .5), 1 - E(t, b - .4, b));
+      $(id).style.opacity = p.toFixed(3);
+      $(id).style.transform = `translateY(${lerp(10, 0, E(t, a, a + .5)).toFixed(1)}px)`;
+    }
+    // Lifecycle track.
+    STATIONS.forEach(([a, b], i) => {
+      const on = t >= a && t < b;
+      const el = $("st" + i);
+      el.style.background = on ? `var(${ACCENT[i]})` : "var(--panel)";
+      el.style.color = on ? "var(--bg)" : "var(--muted)";
+      el.style.border = `1.5px solid ${on ? `var(${ACCENT[i]})` : "var(--line)"}`;
+    });
+    const fillTo = [ [0, 60], [5.2, 330], [12, 560], [20.5, 850], [27.5, 1066], [DURATION, 1172] ];
+    let fx = 20;
+    for (let i = 0; i < fillTo.length - 1; i++) {
+      const [ta, xa] = fillTo[i], [tb, xb] = fillTo[i + 1];
+      if (t >= ta) fx = lerp(xa, xb, E(t, ta, ta + 1.0));
+    }
+    $("trackfill").setAttribute("x2", fx.toFixed(1));
+
+    // Scene A.
+    const allowPhase = t >= 9.2;
+    const cmd = allowPhase ? CMD_ALLOW : CMD_BLOCK;
+    const typeP = allowPhase ? seg(t, 9.3, 10.0) : seg(t, 0.8, 1.6);
+    $("aCmd").innerHTML = esc(cmd.slice(0, Math.round(cmd.length * typeP)));
+    const segs = allowPhase
+      ? [["set", "-a"], ["source", ".env"], ["./run"]]
+      : [["echo", "$API_TOKEN"]];
+    const segP = allowPhase ? E(t, 10.1, 10.6) : E(t, 3.2, 3.8);
+    const flagged = !allowPhase && t > 5.0;
+    $("aSeg").innerHTML = segs.map((words, i) =>
+      `<div style="opacity:${clamp(segP * segs.length - i).toFixed(2)}">` +
+      words.map(w => {
+        const cls = flagged && w === "$API_TOKEN" ? "hit" : (allowPhase && t > 10.9 ? "okc" : "");
+        return `<span class="chip mono ${cls}">${esc(w)}</span>`;
+      }).join("") + "</div>").join("");
+    const ruleScan = allowPhase ? seg(t, 10.6, 11.0) : seg(t, 4.0, 5.0);
+    ["aR1", "aR2", "aR3"].forEach((id, i) => {
+      const d = $(id).firstElementChild;
+      const lit = ruleScan * 3 > i;
+      const isHit = !allowPhase && i === 0 && t > 5.0;
+      d.style.background = isHit ? "var(--red)" : lit ? (allowPhase ? "var(--ok)" : "var(--muted)") : "var(--line)";
+      $(id).style.fontWeight = isHit ? "700" : "400";
+    });
+    const v = $("aV");
+    if (allowPhase) {
+      v.textContent = "allow · exit 0, no output"; v.style.background = "var(--ok-soft)"; v.style.color = "var(--ok)";
+      op("aV", E(t, 11.0, 11.3)); op("aErr", 0);
+    } else {
+      v.textContent = "block · exit 2"; v.style.background = "var(--red-soft)"; v.style.color = "var(--red)";
+      op("aV", E(t, 6.6, 6.9) * (1 - E(t, 8.9, 9.2)));
+      $("aErr").textContent = "stderr: [secret-guard:print-secret-var] `echo $API_TOKEN` would print a secret. Check it is set with `test -n` instead.";
+      op("aErr", E(t, 7.2, 7.6) * (1 - E(t, 8.9, 9.2)));
+    }
+
+    // Scene B.
+    const pass = [[12.8, 13.4], [16.0, 16.5], [16.9, 17.5]];
+    ["bP1", "bP2", "bP3"].forEach((id, i) => {
+      const on = t >= pass[i][0];
+      $(id).firstElementChild.style.background = on ? "var(--blue)" : "var(--line)";
+      $(id).style.fontWeight = t >= pass[i][0] && t < (pass[i + 1] ? pass[i + 1][0] : 99) ? "700" : "400";
+    });
+    $("bV1").className = t > 13.6 ? "secret" : "";
+    $("bV2").className = t > 14.6 ? "secret" : "";
+    $("bV3").className = t > 17.6 ? "secret" : "";
+    const findings = [];
+    if (t > 13.6) findings.push("known-value  @ 37");
+    if (t > 14.6) findings.push("known-value  @ 79");
+    if (t > 17.6) findings.push("github-token @ 112");
+    $("bF").innerHTML = findings.map(f => `<div>${f.replace(/ /g, "&nbsp;")}</div>`).join("") +
+      (t > 16.5 ? `<div style="color:var(--muted)">uuid skipped (allowlist)</div>` : "");
+    rise("bOut", E(t, 18.3, 18.8));
+    rise("bNote", E(t, 19.0, 19.4));
+
+    // Scene C.
+    const sweepP = seg(t, 21.2, 23.6);
+    $("cBar").style.transform = `translateY(${(sweepP * 4 * 29.4).toFixed(1)}px)`;
+    $("cBar").style.opacity = (t > 21.1 && t < 23.9 ? 1 : 0);
+    const swap = (id, at, txt) => {
+      const el = $(id);
+      if (t > at) { el.className = "red"; el.textContent = txt; }
+      else { el.className = "secret"; el.textContent = id === "cS1" ? "correct-horse-…" : "ghp_FAKEaaaa…"; }
+    };
+    swap("cS1", 21.9, "[REDACTED:known-value]");
+    swap("cS2", 23.1, "[REDACTED:github-token]");
+    ["cL1", "cL3", "cL5"].forEach(id => { $(id).style.color = t > 23.7 ? "var(--muted)" : "var(--ink)"; });
+    ["cP1", "cP2", "cP3", "cP4"].forEach((id, i) => {
+      const p = E(t, 21.0 + i * .6, 21.4 + i * .6);
+      rise(id, p, 8);
+      $(id).firstElementChild.style.background = "var(--teal)";
+    });
+    const w = seg(t, 24.4, 26.2);
+    $("cDot").setAttribute("cx", (lerp(75, 485, ease(w))).toFixed(1));
+    $("cDot").style.opacity = t > 24.3 ? 1 : 0;
+    rise("cRep", E(t, 26.2, 26.6));
+
+    // Scene D.
+    rise("dV", E(t, 28.4, 28.8));
+    rise("dLeak", E(t, 29.0, 29.4));
+    rise("dCatch", E(t, 29.6, 30.0));
+    rise("dX", E(t, 30.2, 30.6));
+    rise("dE", E(t, 31.2, 31.6));
+    rise("dT", E(t, 32.0, 32.4));
+
+    // Captions.
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    const last = cap === CAPTIONS[CAPTIONS.length - 1];
+    const cin = E(t, cap[0], cap[0] + .3);
+    $("caption").style.opacity = (last ? cin : Math.min(cin, 1 - E(t, cap[1] - .2, cap[1]))).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

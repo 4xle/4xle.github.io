@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-Healing Pool Overview</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --ink: #1b1d22; --muted: #5e6470; --line: #d5d3cc;
+    --a: #2f6fd6; --big: #b7791f; --ok: #1f8a57; --bad: #c8402f; --warn: #b7791f;
+    --a-soft: #e3ecfb; --ok-soft: #dff2e8; --bad-soft: #f9e2de; --warn-soft: #f8ecd6; --note: #f6e7a8; --note-ink: #4a3d0a;
+    --ctrl: rgba(20, 22, 28, 0.82); --ctrl-ink: #f2f2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+      --a: #6c9cf0; --big: #e3a94a; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a;
+      --a-soft: #1f2c44; --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2e17; --note: #5a4d1c; --note-ink: #f6e7a8;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+    --a: #6c9cf0; --big: #e3a94a; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a;
+    --a-soft: #1f2c44; --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2e17; --note: #5a4d1c; --note-ink: #f6e7a8;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { width: 1280px; height: 720px; position: relative; flex: none; transform-origin: center center; background: var(--bg); }
+  svg { display: block; }
+  text { fill: var(--ink); }
+  .muted { fill: var(--muted); }
+  .h1 { font-size: 40px; font-weight: 700; letter-spacing: -0.5px; }
+  .h2 { font-size: 22px; }
+  .lbl { font-size: 22px; font-weight: 650; }
+  .small { font-size: 16px; }
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  #controls { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    background: var(--ctrl); color: var(--ctrl-ink); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 5; }
+  #controls button { background: none; border: 1px solid rgba(255,255,255,.35); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; min-width: 64px; }
+  #controls input { width: min(52vw, 520px); }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+<svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Animated overview: a pool of workers recovers when one job runs out of memory, retries it on its own, and gives every job a fresh worker so settings cannot leak">
+  <text id="headline" class="h1" x="80" y="92"></text>
+  <text id="subline" class="h2 muted" x="80" y="132"></text>
+
+  <!-- Scene 1: the pool -->
+  <g id="pool">
+    <rect class="box" x="70" y="180" width="240" height="380" rx="18"/>
+    <text class="lbl" x="190" y="214" text-anchor="middle">Waiting</text>
+    <rect class="box" x="970" y="180" width="240" height="380" rx="18"/>
+    <text class="lbl" x="1090" y="214" text-anchor="middle">Done</text>
+
+    <g id="workers"></g>
+
+    <g id="gauge">
+      <text class="small muted" x="470" y="596">Machine memory</text>
+      <rect x="470" y="606" width="340" height="18" rx="9" fill="var(--line)" opacity="0.55"/>
+      <rect id="gauge-fill" x="470" y="606" width="0" height="18" rx="9"/>
+      <line x1="731" y1="598" x2="731" y2="632" stroke="var(--ink)" stroke-width="3"/>
+      <text class="small" x="740" y="596" font-weight="650">limit</text>
+    </g>
+
+    <g id="health">
+      <rect id="health-bg" x="960" y="102" width="250" height="56" rx="12" stroke-width="2"/>
+      <circle id="health-dot" cx="986" cy="130" r="9"/>
+      <text id="health-1" class="small" x="1004" y="125" font-weight="700"></text>
+      <text id="health-2" class="small muted" x="1004" y="146"></text>
+    </g>
+
+    <g id="jobs"></g>
+  </g>
+
+  <!-- Scene 2: leftover settings -->
+  <g id="leak">
+    <text class="lbl" x="80" y="262">Same worker reused</text>
+    <text class="small muted" x="80" y="288">settings stay behind</text>
+    <text class="lbl" x="80" y="462">Fresh worker every job</text>
+    <text class="small muted" x="80" y="488">nothing carries over</text>
+    <g id="leak-rows"></g>
+  </g>
+
+  <!-- Scene 3: summary -->
+  <g id="summary">
+    <g transform="translate(160,260)">
+      <circle r="28" fill="var(--ok-soft)"/><path d="M-11,0 L-3,9 L12,-9" fill="none" stroke="var(--ok)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="52" y="-4" font-size="29" font-weight="700">A crash costs one restart, not the whole batch.</text>
+      <text class="h2 muted" x="52" y="26">Unfinished jobs go back in the queue.</text>
+    </g>
+    <g transform="translate(160,380)">
+      <circle r="28" fill="var(--ok-soft)"/><path d="M-11,0 L-3,9 L12,-9" fill="none" stroke="var(--ok)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="52" y="-4" font-size="29" font-weight="700">Trouble means slower, not stopped.</text>
+      <text class="h2 muted" x="52" y="26">One job at a time until things look healthy again.</text>
+    </g>
+    <g transform="translate(160,500)">
+      <circle r="28" fill="var(--ok-soft)"/><path d="M-11,0 L-3,9 L12,-9" fill="none" stroke="var(--ok)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="52" y="-4" font-size="29" font-weight="700">Every job starts with a clean worker.</text>
+      <text class="h2 muted" x="52" y="26">Nothing one job sets can break the next.</text>
+    </g>
+  </g>
+
+  <g id="dots"></g>
+</svg>
+</div></div>
+
+<div id="controls">
+  <button id="play" type="button">Pause</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+  <span id="clock" class="mono">0.0s</span>
+</div>
+
+<script>
+(() => {
+  const D = 17;
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const prog = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+  const win = (t, a, b, c, d) => Math.min(prog(t, a, b), 1 - prog(t, c, d));
+  const lerp = (a, b, f) => a + (b - a) * f;
+  const css = (n) => `var(--${n})`;
+  function el(tag, attrs, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  }
+
+  const BEATS = [
+    { at: 0.0, end: 2.6, h: "A batch of map jobs, three at a time", s: "Each job runs in a worker that calls a fragile native library." },
+    { at: 2.6, end: 5.6, h: "One big job runs out of memory", s: "The machine kills it, and every other worker goes down with it." },
+    { at: 5.6, end: 8.6, h: "The pool rebuilds itself", s: "Unfinished jobs go back in the queue. Nothing is lost." },
+    { at: 8.6, end: 11.8, h: "Then it retries carefully", s: "Alone, the big job fits. Simplified: full speed returns after a short run of clean jobs." },
+    { at: 11.8, end: 15.0, h: "Every job gets a fresh worker", s: "In this example, a setting left behind by one job cannot break the next." },
+    { at: 15.0, end: D, h: "What it adds up to", s: "" },
+  ];
+
+  // ---- layout ----
+  const Q = (i) => [190, 270 + i * 90];
+  const DN = (i) => [1090, 270 + i * 90];
+  const WY = (i) => 190 + i * 130;
+  const W = (i) => [530, WY(i) + 50];
+
+  const workers = [];
+  for (let i = 0; i < 3; i++) {
+    const g = el("g", {}, $("workers"));
+    const box = el("rect", { class: "box", x: 470, y: WY(i), width: 340, height: 100, rx: 16 }, g);
+    el("rect", { x: 500, y: WY(i) + 20, width: 60, height: 60, rx: 10, fill: "none", stroke: css("line"), "stroke-dasharray": "5 5" }, g);
+    el("text", { class: "lbl", x: 590, y: WY(i) + 38 }, g, `Worker ${i + 1}`);
+    const status = el("text", { class: "small muted", x: 790, y: WY(i) + 38, "text-anchor": "end" }, g, "");
+    el("rect", { x: 590, y: WY(i) + 56, width: 200, height: 14, rx: 7, fill: css("line"), opacity: 0.55 }, g);
+    const bar = el("rect", { x: 590, y: WY(i) + 56, width: 0, height: 14, rx: 7 }, g);
+    el("text", { class: "small muted", x: 590, y: WY(i) + 90 }, g, "memory");
+    const cross = el("g", { transform: `translate(${W(i)[0]},${W(i)[1]})` }, g);
+    el("circle", { r: 22, fill: css("bad") }, cross);
+    el("path", { d: "M-9,-9 L9,9 M9,-9 L-9,9", stroke: "#fff", "stroke-width": 4, "stroke-linecap": "round" }, cross);
+    workers.push({ g, box, status, bar, cross });
+  }
+
+  function makeJob(size, colour, label) {
+    const g = el("g", {}, $("jobs"));
+    el("rect", { x: -size / 2, y: -size / 2, width: size, height: size, rx: 10, fill: css(colour) }, g);
+    el("text", { x: 0, y: 6, "text-anchor": "middle", "font-size": 17, "font-weight": 700, style: "fill:#fff" }, g, label);
+    const tick = el("g", { transform: `translate(${size / 2 - 2},${-size / 2 + 2})` }, g);
+    el("circle", { r: 12, fill: css("ok") }, tick);
+    el("path", { d: "M-5,0 L-1,4 L6,-4", fill: "none", stroke: "#fff", "stroke-width": 3, "stroke-linecap": "round" }, tick);
+    return { g, tick };
+  }
+
+  // keyframes: [t, [x, y]] ; eased moves between consecutive keys
+  function along(keys, t) {
+    if (t <= keys[0][0]) return keys[0][1];
+    for (let i = 1; i < keys.length; i++) {
+      if (t <= keys[i][0]) {
+        const f = ease(prog(t, keys[i - 1][0], keys[i][0]));
+        return [lerp(keys[i - 1][1][0], keys[i][1][0], f), lerp(keys[i - 1][1][1], keys[i][1][1], f)];
+      }
+    }
+    return keys[keys.length - 1][1];
+  }
+
+  const JOBS = [
+    { job: makeJob(44, "a", ""), keys: [[0.8, Q(0)], [1.4, W(0)], [5.9, W(0)], [6.5, Q(0)], [10.4, Q(0)], [10.8, W(1)], [11.0, W(1)], [11.4, DN(1)]], done: 11.0 },
+    { job: makeJob(72, "big", "big"), keys: [[0.9, Q(1)], [1.5, W(1)], [6.0, W(1)], [6.6, Q(1)], [8.8, Q(1)], [9.3, W(0)], [9.9, W(0)], [10.4, DN(0)]], done: 9.8 },
+    { job: makeJob(44, "a", ""), keys: [[1.0, Q(2)], [1.6, W(2)], [6.1, W(2)], [6.7, Q(2)], [10.4, Q(2)], [10.8, W(2)], [11.0, W(2)], [11.4, DN(2)]], done: 11.0 },
+  ];
+
+  // memory each worker is using, in % of the machine
+  function workerMemory(t) {
+    if (t < 4.2) {
+      return [25 * prog(t, 1.4, 2.2), 70 * prog(t, 1.5, 3.5), 25 * prog(t, 1.6, 2.4)];
+    }
+    if (t < 8.6) return [0, 0, 0];
+    const big = 70 * prog(t, 9.3, 9.7) * (1 - prog(t, 9.9, 10.1));
+    const small = 25 * prog(t, 10.8, 10.9) * (1 - prog(t, 11.0, 11.15));
+    return [big, small, small];
+  }
+
+  function setHealth(state) {
+    const map = {
+      healthy: ["ok", "Healthy", "three jobs at a time"],
+      careful: ["warn", "Careful", "one job at a time"],
+      down: ["bad", "Pool stopped", "every worker lost"],
+    };
+    const [tone, l1, l2] = map[state];
+    $("health-bg").setAttribute("fill", css(tone + "-soft"));
+    $("health-bg").setAttribute("stroke", css(tone));
+    $("health-dot").setAttribute("fill", css(tone));
+    $("health-1").textContent = l1; $("health-1").style.fill = css(tone);
+    $("health-2").textContent = l2;
+  }
+
+  // ---- leak scene ----
+  const rows = [];
+  [0, 1].forEach((r) => {
+    const y = 210 + r * 200;
+    const g = el("g", {}, $("leak-rows"));
+    const box = el("rect", { class: "box", x: 400, y, width: 300, height: 130, rx: 16 }, g);
+    el("text", { class: "lbl", x: 420, y: y + 34 }, g, "Worker");
+    const note = el("g", { transform: `translate(560,${y + 58})` }, g);
+    el("rect", { x: 0, y: 0, width: 124, height: 56, rx: 4, fill: css("note") }, note);
+    el("text", { x: 10, y: 24, "font-size": 15, "font-weight": 700, style: "fill:var(--note-ink)" }, note, "password");
+    el("text", { x: 10, y: 44, "font-size": 15, style: "fill:var(--note-ink)" }, note, "still set");
+    el("path", { d: `M700,${y + 65} L880,${y + 65}`, stroke: css("line"), "stroke-width": 3, fill: "none" }, g);
+    el("rect", { class: "box", x: 880, y: y + 15, width: 300, height: 100, rx: 16 }, g);
+    el("text", { class: "lbl", x: 900, y: y + 52 }, g, "Public map store");
+    const result = el("text", { x: 900, y: y + 88, "font-size": 20, "font-weight": 700 }, g, "");
+    const login = el("g", {}, g);
+    el("rect", { x: -40, y: -22, width: 80, height: 44, rx: 10, fill: css("big") }, login);
+    el("text", { x: 0, y: 6, "text-anchor": "middle", "font-size": 16, "font-weight": 700, style: "fill:#fff" }, login, "login");
+    const pub = el("g", {}, g);
+    el("rect", { x: -40, y: -22, width: 80, height: 44, rx: 10, fill: css("a") }, pub);
+    el("text", { x: 0, y: 6, "text-anchor": "middle", "font-size": 16, "font-weight": 700, style: "fill:#fff" }, pub, "public");
+    rows.push({ y, box, note, result, login, pub });
+  });
+
+  // ---- progress dots ----
+  BEATS.forEach((_, i) => el("circle", { cx: 640 - (BEATS.length - 1) * 12 + i * 24, cy: 680, r: 5 }, $("dots")));
+
+  function render(t) {
+    const bi = BEATS.findIndex((b) => t >= b.at && t < b.end);
+    const beat = BEATS[bi < 0 ? BEATS.length - 1 : bi];
+    const last = beat === BEATS[BEATS.length - 1];
+    const hOp = last ? prog(t, beat.at, beat.at + 0.35) : win(t, beat.at, beat.at + 0.35, beat.end - 0.15, beat.end);
+    $("headline").textContent = beat.h; $("subline").textContent = beat.s;
+    $("headline").style.opacity = hOp; $("subline").style.opacity = hOp;
+    Array.from($("dots").children).forEach((c, i) => c.setAttribute("fill", i === (bi < 0 ? BEATS.length - 1 : bi) ? css("ink") : css("line")));
+
+    $("pool").style.opacity = Math.min(prog(t, 0.1, 0.6), 1 - prog(t, 11.6, 11.9));
+    $("leak").style.opacity = win(t, 11.9, 12.2, 14.7, 15.0);
+    $("summary").style.opacity = win(t, 15.1, 15.5, D + 1, D + 2);
+
+    // health
+    const careful = t >= 7.4 && t < 10.5;
+    setHealth(t >= 4.2 && t < 7.0 ? "down" : careful ? "careful" : "healthy");
+    $("health").style.opacity = t >= 4.2 && t < 4.5 ? prog(t, 4.2, 4.5) : 1;
+
+    // workers
+    const mem = workerMemory(t);
+    workers.forEach((w, i) => {
+      const down = t >= 4.2 && t < 6.8;
+      const killed = i === 1 && t >= 3.6 && t < 6.8;
+      const fresh = t >= 6.8 && t < 8.0;
+      const idle = careful && i > 0;
+      w.g.style.opacity = down ? (killed ? 1 : 0.45) : idle ? 0.35 : t >= 6.8 && t < 7.2 ? prog(t, 6.8, 7.2) : 1;
+      w.box.style.stroke = killed ? css("bad") : fresh ? css("ok") : css("line");
+      w.box.style.strokeWidth = killed || fresh ? 3 : 2;
+      w.box.style.strokeDasharray = down && !killed ? "8 6" : "none";
+      w.cross.style.opacity = killed ? prog(t, 3.6, 3.75) : 0;
+      w.status.textContent = killed ? "out of memory" : down ? "stopped" : fresh ? "fresh" : idle ? "paused" : "";
+      w.status.style.fill = killed ? css("bad") : fresh ? css("ok") : css("muted");
+      w.bar.setAttribute("width", 200 * clamp(mem[i] / 100));
+      w.bar.setAttribute("fill", mem[i] >= 60 ? css("big") : css("a"));
+    });
+
+    // machine gauge
+    const total = mem.reduce((a, b) => a + b, 0);
+    $("gauge-fill").setAttribute("width", 340 * clamp(total / 130));
+    $("gauge-fill").setAttribute("fill", total > 100 ? css("bad") : css("ok"));
+
+    // jobs
+    JOBS.forEach(({ job, keys, done }, i) => {
+      const [x, y] = along(keys, t);
+      // job 2 hides while its worker is dead, then reappears in the queue
+      let op = prog(t, 0.3, 0.7);
+      if (i === 1 && t >= 3.6 && t < 6.0) op = 1 - prog(t, 3.6, 3.8);
+      if (i === 1 && t >= 6.0 && t < 6.6) op = prog(t, 6.0, 6.3);
+      job.g.style.opacity = op;
+      job.g.setAttribute("transform", `translate(${x},${y})`);
+      job.tick.style.opacity = t >= done && t < 11.8 ? prog(t, done, done + 0.15) : 0;
+    });
+
+    // leak scene
+    rows.forEach((row, r) => {
+      const fx = 400 + 60;
+      const yMid = row.y + 85;
+      const loginX = t < 12.4 ? lerp(330, fx, ease(prog(t, 12.0, 12.4))) : lerp(fx, fx + 60, ease(prog(t, 12.6, 12.9)));
+      row.login.setAttribute("transform", `translate(${loginX},${yMid})`);
+      row.login.style.opacity = win(t, 12.0, 12.2, 12.6, 12.9);
+      row.pub.setAttribute("transform", `translate(${lerp(330, fx, ease(prog(t, 13.2, 13.6)))},${yMid})`);
+      row.pub.style.opacity = prog(t, 13.2, 13.4);
+      const reset = r === 1 && t >= 12.9;
+      row.note.style.opacity = prog(t, 12.4, 12.55) * (reset ? 1 - prog(t, 12.9, 13.05) : 1);
+      row.box.style.opacity = reset && t < 13.15 ? 0.2 + 0.8 * prog(t, 13.0, 13.15) : 1;
+      row.box.style.stroke = reset && t < 13.6 ? css("ok") : css("line");
+      const answered = t >= 13.9;
+      row.result.textContent = answered ? (r === 0 ? "Rejected: wrong login sent" : "OK") : "";
+      row.result.style.fill = r === 0 ? css("bad") : css("ok");
+      row.result.style.opacity = prog(t, 13.9, 14.1);
+    });
+  }
+
+  // ---- runtime: deterministic seek + interactive controls ----
+  window.__duration = D;
+  window.__seek = (t) => render(clamp(t, 0, D));
+
+  const renderMode = new URLSearchParams(location.search).has("render");
+  if (renderMode) document.documentElement.classList.add("render");
+
+  const stage = $("stage");
+  function fit() { stage.style.transform = `scale(${Math.min(window.innerWidth / 1280, window.innerHeight / 720)})`; }
+  window.addEventListener("resize", fit); fit();
+
+  let playing = !renderMode, t0 = performance.now(), offset = 0;
+  const scrub = $("scrub"), clock = $("clock"), btn = $("play");
+  function now() { return playing ? (offset + (performance.now() - t0) / 1000) % D : offset; }
+  function tick() {
+    const t = now();
+    render(t);
+    scrub.value = String(Math.round((t / D) * 1000));
+    clock.textContent = t.toFixed(1) + "s";
+    if (playing) requestAnimationFrame(tick);
+  }
+  btn.addEventListener("click", () => {
+    if (playing) { offset = now(); playing = false; btn.textContent = "Play"; }
+    else { t0 = performance.now(); playing = true; btn.textContent = "Pause"; requestAnimationFrame(tick); }
+  });
+  scrub.addEventListener("input", () => {
+    offset = (Number(scrub.value) / 1000) * D; t0 = performance.now();
+    if (!playing) tick();
+  });
+  render(0);
+  if (playing) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

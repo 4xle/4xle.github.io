@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-Healing Pool Internals</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --ink: #1b1d22; --muted: #5e6470; --line: #d5d3cc;
+    --a: #2f6fd6; --ok: #1f8a57; --bad: #c8402f; --warn: #b7791f; --q: #7a4fd0;
+    --a-soft: #e3ecfb; --ok-soft: #dff2e8; --bad-soft: #f9e2de; --warn-soft: #f8ecd6; --q-soft: #eee6fb; --line-soft: #efede7;
+    --ctrl: rgba(20, 22, 28, 0.82); --ctrl-ink: #f2f2f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+      --a: #6c9cf0; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a; --q: #a888ec;
+      --a-soft: #1f2c44; --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2e17; --q-soft: #2a2340; --line-soft: #24272f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161b; --panel: #1d2027; --ink: #eceef2; --muted: #9aa1ad; --line: #343843;
+    --a: #6c9cf0; --ok: #4cc48a; --bad: #ef7563; --warn: #e3a94a; --q: #a888ec;
+    --a-soft: #1f2c44; --ok-soft: #173327; --bad-soft: #3d201c; --warn-soft: #3a2e17; --q-soft: #2a2340; --line-soft: #24272f;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { width: 1280px; height: 720px; position: relative; flex: none; transform-origin: center center; background: var(--bg); }
+  svg { display: block; }
+  text { fill: var(--ink); }
+  .muted { fill: var(--muted); }
+  .h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.3px; }
+  .h2 { font-size: 18px; }
+  .ttl { font-size: 17px; font-weight: 700; }
+  .small { font-size: 15px; }
+  .tiny { font-size: 13px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  #controls { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    background: var(--ctrl); color: var(--ctrl-ink); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 5; }
+  #controls button { background: none; border: 1px solid rgba(255,255,255,.35); color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; min-width: 64px; }
+  #controls input { width: min(52vw, 520px); }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+<svg id="svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Animated walkthrough of the supervisor: job queue, broken pool detection, exit-code classification, attribution, pool rebuild and the health state machine">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+    </marker>
+    <marker id="arr-hi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/>
+    </marker>
+  </defs>
+
+  <text id="headline" class="h1" x="40" y="56"></text>
+  <text id="subline" class="h2 muted" x="40" y="86"></text>
+
+  <!-- queue -->
+  <rect class="box" x="40" y="114" width="250" height="448" rx="14"/>
+  <text class="ttl" x="58" y="142">queue</text>
+  <text class="tiny muted mono" x="272" y="142" text-anchor="end">deque[_Job]</text>
+  <g id="queue"></g>
+
+  <!-- executor -->
+  <rect id="pool-box" class="box" x="310" y="114" width="460" height="300" rx="14"/>
+  <text class="ttl" x="328" y="142">ProcessPoolExecutor</text>
+  <text class="tiny muted mono" x="752" y="142" text-anchor="end">spawn · max_tasks_per_child=1</text>
+  <g id="workers"></g>
+  <text id="pool-meta" class="small mono" x="328" y="398"></text>
+
+  <!-- classification -->
+  <rect id="cls-box" x="310" y="430" width="460" height="132" rx="14" class="box"/>
+  <text class="ttl" x="328" y="458">failure classification</text>
+  <text id="cls-1" class="small mono" x="328" y="490"></text>
+  <text id="cls-2" class="small mono" x="328" y="516"></text>
+  <text id="cls-3" class="small" x="328" y="544"></text>
+
+  <!-- health -->
+  <rect class="box" x="790" y="114" width="450" height="300" rx="14"/>
+  <text class="ttl" x="808" y="142">HealthMonitor</text>
+  <g id="edges">
+    <path id="e-hd" d="M958,176 L1062,176" fill="none" stroke-width="2.5"/>
+    <path id="e-dh" d="M1062,206 L958,206" fill="none" stroke-width="2.5"/>
+    <path id="e-dq" d="M1130,222 L1080,282" fill="none" stroke-width="2.5"/>
+    <path id="e-qd" d="M1048,282 L1098,222" fill="none" stroke-width="2.5"/>
+  </g>
+  <g id="nodes"></g>
+  <text id="h-width" class="small mono" x="808" y="342"></text>
+  <text id="h-window" class="small mono" x="808" y="366"></text>
+  <text id="h-streak" class="small mono" x="808" y="390"></text>
+  <text id="h-backoff" class="small mono" x="808" y="300"></text>
+
+  <!-- event log -->
+  <rect class="box" x="790" y="430" width="450" height="132" rx="14"/>
+  <text class="ttl" x="808" y="458">events</text>
+  <g id="log"></g>
+
+  <!-- results -->
+  <text class="ttl" x="40" y="604">results</text>
+  <text class="tiny muted mono" x="40" y="624">one per input, in order</text>
+  <g id="results"></g>
+</svg>
+</div></div>
+
+<div id="controls">
+  <button id="play" type="button">Pause</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+  <span id="clock" class="mono">0.0s</span>
+</div>
+
+<script>
+(() => {
+  const D = 36;
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const prog = (t, a, b) => clamp((t - a) / (b - a));
+  const css = (n) => `var(--${n})`;
+  function el(tag, attrs, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  }
+
+  // ---------- the story, as a sequence of state snapshots ----------
+  // Every snapshot is derived from the previous one, so the panels always agree.
+  const KIND = ["small", "big", "small", "crash", "small", "small"];
+  const idle = (pid) => ({ pid, job: null, fut: "idle", code: "" });
+  let pidSeq = 100;
+  const nextPid = () => ++pidSeq;
+  const base = {
+    cap: ["", ""],
+    queue: [0, 1, 2, 3, 4, 5],
+    jobs: KIND.map(() => ({ charged: 0, runs: 0 })),
+    workers: [idle(nextPid()), idle(nextPid()), idle(nextPid())],
+    broken: false, rebuilds: 0, width: 3,
+    health: "H", edge: "", reason: "",
+    window: 0, streak: 0, backoff: "",
+    cls: ["", "", ""], clsTone: "line",
+    log: [],
+    results: [null, null, null, null, null, null],
+  };
+  const STEPS = [];
+  let cur = base;
+  function step(at, change) {
+    const s = structuredClone(cur);
+    s.edge = "";
+    change(s);
+    s.at = at;
+    STEPS.push(s);
+    cur = s;
+  }
+  const submit = (s, slot, i) => {
+    s.queue = s.queue.filter((q) => q !== i);
+    s.jobs[i].runs += 1;
+    s.workers[slot].job = i; s.workers[slot].fut = "running"; s.workers[slot].code = "";
+  };
+  const rebuild = (s) => {
+    s.workers = [idle(nextPid()), idle(nextPid()), idle(nextPid())];
+    s.broken = false; s.rebuilds += 1;
+  };
+  const succeed = (s, slot) => {
+    const i = s.workers[slot].job;
+    s.results[i] = "ok";
+    s.workers[slot] = idle(nextPid()); // retired after one task; a fresh interpreter takes its place
+    if (s.health === "D") s.streak += 1;
+  };
+  const log = (s, line) => { s.log = [...s.log, line].slice(-4); };
+
+  step(0, (s) => {
+    s.cap = ["Supervisor.run(fn, items)", "Six inputs become _Job records on a deque. HEALTHY, so concurrency(3) = 3."];
+  });
+  step(2.4, (s) => {
+    s.cap = ["Submit up to the width", "Each future maps back to its _Job. Workers are spawned; each runs one task, then exits."];
+    submit(s, 0, 0); submit(s, 1, 1); submit(s, 2, 2);
+    log(s, "submit #0 #1 #2");
+  });
+  step(5.4, (s) => {
+    s.cap = ["Input #1 is SIGKILLed: too big beside its neighbours", "The executor marks itself broken. Every in-flight future raises BrokenProcessPool."];
+    s.workers.forEach((w) => (w.fut = "broken"));
+    s.broken = true;
+  });
+  step(8.4, (s) => {
+    s.cap = ["_worker_exit_codes(): who died, and how?", "Reads the executor's private _processes, polling until the dead are reaped."];
+    s.workers[0].code = "-15"; s.workers[1].code = "-9"; s.workers[2].code = "-15";
+    s.cls = ["exit codes  [-15, -9, -15]", "culprits    [-9]   (-15 = torn down)", "-9 is SIGKILL, the OOM killer's signal: OUT_OF_MEMORY"];
+    s.clsTone = "warn";
+  });
+  step(11.6, (s) => {
+    s.cap = ["Attribution: three victims, pool was HEALTHY", "Nobody can be blamed, so nobody is charged. All three go back to the front, free."];
+    s.queue = [0, 1, 2, ...s.queue];
+    s.health = "D"; s.edge = "hd"; s.reason = "out_of_memory"; s.window = 1; s.width = 1; s.streak = 0;
+    log(s, "HEALTHY -> DEGRADED (out_of_memory)");
+  });
+  step(13.8, (s) => {
+    s.cap = ["Rebuild the executor", "shutdown(wait=False, cancel_futures=True), then a fresh pool. In DEGRADED, width = 1."];
+    rebuild(s);
+    s.cls = ["", "", ""]; s.clsTone = "line";
+    log(s, "rebuilt: broke (out_of_memory) on [0, 1, 2]");
+  });
+  step(16.2, (s) => {
+    s.cap = ["DEGRADED: one task at a time", "With the machine to itself, the big input fits. Successes build a recovery streak."];
+    submit(s, 0, 0);
+  });
+  step(17.2, (s) => { succeed(s, 0); submit(s, 0, 1); });
+  step(18.3, (s) => { succeed(s, 0); submit(s, 0, 2); });
+  step(19.4, (s) => {
+    s.cap = ["Three clean tasks: back to HEALTHY", "recover_after = 3. Any failure on probation resets the streak."];
+    succeed(s, 0);
+    s.health = "H"; s.edge = "dh"; s.width = 3; s.streak = 0;
+    log(s, "DEGRADED -> HEALTHY (3 clean tasks)");
+  });
+  step(21.2, (s) => {
+    s.cap = ["Input #3 crashes the library natively", "Exit code 139 (a plain exit code; a real segfault reads -11) is not SIGKILL: CRASHED. Three victims again, so free."];
+    submit(s, 0, 3); submit(s, 1, 4); submit(s, 2, 5);
+  });
+  step(22.2, (s) => {
+    s.workers.forEach((w) => (w.fut = "broken"));
+    s.workers[0].code = "139"; s.workers[1].code = "-15"; s.workers[2].code = "-15";
+    s.broken = true;
+    s.cls = ["exit codes  [139, -15, -15]", "culprits    [139]", "no SIGKILL among culprits: CRASHED"];
+    s.clsTone = "bad";
+  });
+  step(23.6, (s) => {
+    s.queue = [3, 4, 5];
+    s.health = "D"; s.edge = "hd"; s.reason = "crashed"; s.window = 2; s.width = 1;
+    rebuild(s);
+    log(s, "HEALTHY -> DEGRADED (crashed); rebuilt");
+  });
+  step(24.8, (s) => {
+    s.cap = ["Isolation identifies the culprit", "Alone, #3 crashes again. Sole victim, so it is charged one attempt."];
+    s.cls = ["", "", ""]; s.clsTone = "line";
+    submit(s, 0, 3);
+  });
+  step(25.8, (s) => {
+    s.cap = ["Three failures inside window_s: QUARANTINED", "No work while the backoff runs. 2 s here; it doubles on each repeat, up to max_backoff_s."];
+    s.workers[0].fut = "broken"; s.workers[0].code = "139"; s.broken = true;
+    s.jobs[3].charged = 1; s.queue = [3, 4, 5];
+    s.health = "Q"; s.edge = "dq"; s.window = 3; s.width = 0; s.backoff = "clock.sleep(2.0)";
+    log(s, "DEGRADED -> QUARANTINED (crashed x3; 2s)");
+  });
+  step(27.0, (s) => {
+    rebuild(s);
+    s.health = "D"; s.edge = "qd"; s.width = 1; s.backoff = ""; s.window = 0;
+    s.cap = ["Backoff expired: probing in DEGRADED", "The window was cleared. Second attempt for #3: it crashes again, charged 2 of 2."];
+    submit(s, 0, 3);
+    log(s, "QUARANTINED -> DEGRADED (probing)");
+  });
+  step(28.0, (s) => {
+    s.workers[0].fut = "broken"; s.workers[0].code = "139"; s.broken = true;
+    s.jobs[3].charged = 2; s.results[3] = "CRASHED"; s.queue = [4, 5];
+    s.window = 1; s.streak = 0;
+    log(s, "gave_up #3: worker died (crashed) twice");
+  });
+  step(29.6, (s) => {
+    rebuild(s);
+    s.cap = ["The rest of the batch finishes", "#4 and #5 were only ever bystanders: never charged, never lost."];
+    submit(s, 0, 4);
+  });
+  step(30.6, (s) => { succeed(s, 0); submit(s, 0, 5); });
+  step(31.6, (s) => { succeed(s, 0); log(s, "#4 ok, #5 ok (streak 2/3)"); });
+  step(32.4, (s) => {
+    s.cap = ["One result per input, in order", "Five succeeded, one failed with a reason. Every pool break was rebuilt."];
+  });
+
+  // ---------- static scaffolding ----------
+  const QROW = (k) => 160 + k * 64;
+  const queueRows = [];
+  for (let k = 0; k < 6; k++) {
+    const g = el("g", {}, $("queue"));
+    const r = el("rect", { x: 56, y: QROW(k), width: 218, height: 52, rx: 10, "stroke-width": 2 }, g);
+    const a = el("text", { x: 72, y: QROW(k) + 22, "font-size": 17, "font-weight": 700 }, g, "");
+    const b = el("text", { class: "tiny muted mono", x: 72, y: QROW(k) + 42 }, g, "");
+    const c = el("text", { class: "tiny mono", x: 260, y: QROW(k) + 22, "text-anchor": "end" }, g, "");
+    queueRows.push({ g, r, a, b, c });
+  }
+  const WROW = (k) => 160 + k * 72;
+  const workerRows = [];
+  for (let k = 0; k < 3; k++) {
+    const g = el("g", {}, $("workers"));
+    const r = el("rect", { x: 326, y: WROW(k), width: 428, height: 60, rx: 10, "stroke-width": 2 }, g);
+    const pid = el("text", { class: "small mono", x: 342, y: WROW(k) + 26 }, g, "");
+    const job = el("text", { x: 342, y: WROW(k) + 48, "font-size": 15, "font-weight": 650 }, g, "");
+    const chip = el("rect", { x: 494, y: WROW(k) + 14, width: 156, height: 32, rx: 16 }, g);
+    const fut = el("text", { class: "tiny mono", x: 572, y: WROW(k) + 35, "text-anchor": "middle", "font-weight": 700 }, g, "");
+    const code = el("text", { class: "small mono", x: 742, y: WROW(k) + 36, "text-anchor": "end", "font-weight": 700 }, g, "");
+    workerRows.push({ g, r, pid, job, chip, fut, code });
+  }
+  const NODES = {
+    H: { x: 818, y: 160, w: 140, label: "HEALTHY", tone: "ok" },
+    D: { x: 1062, y: 160, w: 150, label: "DEGRADED", tone: "warn" },
+    Q: { x: 980, y: 282, w: 180, label: "QUARANTINED", tone: "q" },
+  };
+  const nodeEls = {};
+  for (const k in NODES) {
+    const n = NODES[k];
+    const r = el("rect", { x: n.x, y: n.y, width: n.w, height: 62, rx: 12, "stroke-width": 2 }, $("nodes"));
+    const t = el("text", { x: n.x + n.w / 2, y: n.y + 38, "text-anchor": "middle", "font-size": 16, "font-weight": 700, class: "mono" }, $("nodes"), n.label);
+    nodeEls[k] = { r, t };
+  }
+  const logLines = [0, 1, 2, 3].map((k) => el("text", { class: "tiny mono", x: 808, y: 484 + k * 22 }, $("log"), ""));
+  const resultEls = [];
+  for (let i = 0; i < 6; i++) {
+    const x = 270 + i * 160;
+    const r = el("rect", { x, y: 584, width: 146, height: 50, rx: 10, "stroke-width": 2 }, $("results"));
+    const a = el("text", { x: x + 14, y: 615, "font-size": 16, "font-weight": 700 }, $("results"), `#${i}`);
+    const b = el("text", { class: "small mono", x: x + 132, y: 615, "text-anchor": "end", "font-weight": 700 }, $("results"), "");
+    resultEls.push({ r, a, b });
+  }
+  const kindTone = { small: "a", big: "warn", crash: "bad" };
+
+  function render(t) {
+    let idx = 0;
+    while (idx + 1 < STEPS.length && STEPS[idx + 1].at <= t) idx++;
+    const s = STEPS[idx];
+    const since = t - s.at;
+    const flash = 1 - prog(since, 0, 0.9); // fades out after each step
+
+    // caption: fade only when it changes
+    const prevCap = idx > 0 ? STEPS[idx - 1].cap[0] : "";
+    let capStart = s.at;
+    for (let j = idx; j > 0 && STEPS[j - 1].cap[0] === s.cap[0]; j--) capStart = STEPS[j - 1].at;
+    const capOp = prog(t, capStart, capStart + 0.35);
+    $("headline").textContent = s.cap[0]; $("subline").textContent = s.cap[1];
+    $("headline").style.opacity = capOp; $("subline").style.opacity = capOp;
+
+    // queue
+    queueRows.forEach((row, k) => {
+      const i = s.queue[k];
+      row.g.style.opacity = i === undefined ? 0 : 1;
+      if (i === undefined) return;
+      const j = s.jobs[i];
+      row.r.setAttribute("fill", css(kindTone[KIND[i]] + "-soft"));
+      row.r.setAttribute("stroke", css(kindTone[KIND[i]]));
+      row.a.textContent = `#${i}`;
+      row.b.textContent = `charged ${j.charged}/2 · runs ${j.runs}`;
+      row.c.textContent = KIND[i] === "small" ? "" : KIND[i];
+      row.c.style.fill = css(kindTone[KIND[i]]);
+    });
+
+    // workers
+    workerRows.forEach((row, k) => {
+      const w = s.workers[k];
+      const paused = !s.broken && k >= Math.max(s.width, 1) && w.fut === "idle";
+      row.g.style.opacity = s.width === 0 && !s.broken ? 0.35 : paused ? 0.4 : 1;
+      row.r.setAttribute("fill", w.fut === "broken" ? css("bad-soft") : css("line-soft"));
+      row.r.setAttribute("stroke", w.fut === "broken" ? css("bad") : css("line"));
+      row.pid.textContent = `pid ${w.pid}`;
+      row.job.textContent = w.job === null ? (paused ? "paused (width)" : "waiting for a task") : `running #${w.job}`;
+      row.job.style.fill = w.job === null ? css("muted") : css(kindTone[KIND[w.job]]);
+      const tone = { idle: "line", running: "a", broken: "bad" }[w.fut];
+      row.chip.setAttribute("fill", css(tone === "line" ? "line-soft" : tone + "-soft"));
+      row.chip.setAttribute("stroke", css(tone)); row.chip.setAttribute("stroke-width", 1.5);
+      row.fut.textContent = { idle: "idle", running: "Future: running", broken: "BrokenProcessPool" }[w.fut];
+      row.fut.style.fill = css(tone === "line" ? "muted" : tone);
+      row.code.textContent = w.code ? `exit ${w.code}` : "";
+      row.code.style.fill = w.code === "-15" ? css("muted") : css("bad");
+    });
+    $("pool-box").style.stroke = s.broken ? css("bad") : css("line");
+    $("pool-meta").textContent = `width = ${s.width}    rebuilds = ${s.rebuilds}${s.broken ? "    BROKEN" : ""}`;
+    $("pool-meta").style.fill = s.broken ? css("bad") : css("ink");
+
+    // classification
+    $("cls-1").textContent = s.cls[0]; $("cls-2").textContent = s.cls[1]; $("cls-3").textContent = s.cls[2];
+    $("cls-3").style.fill = s.clsTone === "line" ? css("ink") : css(s.clsTone);
+    $("cls-3").style.fontWeight = 700;
+    $("cls-box").style.stroke = css(s.clsTone);
+
+    // health
+    for (const k in NODES) {
+      const on = s.health === k, n = NODES[k];
+      nodeEls[k].r.setAttribute("fill", on ? css(n.tone + "-soft") : css("panel"));
+      nodeEls[k].r.setAttribute("stroke", on ? css(n.tone) : css("line"));
+      nodeEls[k].r.setAttribute("stroke-width", on ? 3 : 2);
+      nodeEls[k].t.style.fill = on ? css(n.tone) : css("muted");
+    }
+    ["hd", "dh", "dq", "qd"].forEach((e) => {
+      const hot = s.edge === e ? flash : 0;
+      const p = $("e-" + e);
+      p.setAttribute("stroke", hot > 0.05 ? css("ink") : css("line"));
+      p.setAttribute("stroke-width", 2.5 + 2 * hot);
+      p.setAttribute("marker-end", hot > 0.05 ? "url(#arr-hi)" : "url(#arr)");
+    });
+    $("h-width").textContent = `concurrency(3) = ${s.width}`;
+    $("h-window").textContent = `failures in window: ${s.window}  (quarantine_after = 3)`;
+    $("h-streak").textContent = `success streak: ${s.streak}  (recover_after = 3)`;
+    $("h-backoff").textContent = s.backoff;
+    $("h-backoff").style.fill = css("q");
+
+    // log
+    logLines.forEach((line, k) => {
+      line.textContent = s.log[k] || "";
+      const newest = k === s.log.length - 1 && (idx === 0 || STEPS[idx - 1].log.length !== s.log.length || STEPS[idx - 1].log[k] !== s.log[k]);
+      line.style.fill = newest && flash > 0.05 ? css("a") : css("ink");
+    });
+
+    // results
+    resultEls.forEach((r, i) => {
+      const v = s.results[i];
+      const tone = v === "ok" ? "ok" : v ? "bad" : "line";
+      r.r.setAttribute("fill", v ? css(tone + "-soft") : css("panel"));
+      r.r.setAttribute("stroke", css(tone));
+      r.b.textContent = v || "";
+      r.b.style.fill = css(tone);
+    });
+  }
+
+  // ---------- runtime: deterministic seek + interactive controls ----------
+  window.__duration = D;
+  window.__seek = (t) => render(clamp(t, 0, D));
+
+  const renderMode = new URLSearchParams(location.search).has("render");
+  if (renderMode) document.documentElement.classList.add("render");
+  const stage = $("stage");
+  function fit() { stage.style.transform = `scale(${Math.min(window.innerWidth / 1280, window.innerHeight / 720)})`; }
+  window.addEventListener("resize", fit); fit();
+
+  let playing = !renderMode, t0 = performance.now(), offset = 0;
+  const scrub = $("scrub"), clock = $("clock"), btn = $("play");
+  function now() { return playing ? (offset + (performance.now() - t0) / 1000) % D : offset; }
+  function tick() {
+    const t = now();
+    render(t);
+    scrub.value = String(Math.round((t / D) * 1000));
+    clock.textContent = t.toFixed(1) + "s";
+    if (playing) requestAnimationFrame(tick);
+  }
+  btn.addEventListener("click", () => {
+    if (playing) { offset = now(); playing = false; btn.textContent = "Play"; }
+    else { t0 = performance.now(); playing = true; btn.textContent = "Pause"; requestAnimationFrame(tick); }
+  });
+  scrub.addEventListener("input", () => {
+    offset = (Number(scrub.value) / 1000) * D; t0 = performance.now();
+    if (!playing) tick();
+  });
+  render(0);
+  if (playing) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

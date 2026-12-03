@@ -1,0 +1,28 @@
+[project]
+name = "spatial-word-skeletons"
+version = "0.1.0"
+description = "Example: compact spatial skeletons for LLM agents, built on prefix-nesting grid words."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+spatialskel = "spatialskel.cli:main"
+
+[dependency-groups]
+# shapely is a test and benchmark dependency only; the package itself has none.
+dev = ["pytest>=8", "shapely>=2"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/spatialskel"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100

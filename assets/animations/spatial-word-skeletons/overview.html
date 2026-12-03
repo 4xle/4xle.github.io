@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spatial skeletons overview</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 19px; font-weight: 700; }
+  #brand { left: 48px; top: 34px; }
+  #caption { left: 80px; right: 80px; top: 604px; height: 84px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 29px; line-height: 1.3; font-weight: 500; }
+  .pill { border-radius: 999px; padding: 8px 16px; font-size: 18px; white-space: nowrap; border: 2px solid var(--line);
+    background: var(--panel); box-shadow: var(--shadow); }
+  .raw { font-size: 15px; line-height: 21px; color: var(--muted); white-space: pre; }
+  .rowtxt { font-size: 20px; padding: 10px 14px; border-radius: 10px; border: 2px solid var(--line); background: var(--bg); white-space: nowrap; }
+  .step { padding: 14px 18px; border-radius: 14px; border: 2px solid var(--line); background: var(--bg); font-size: 19px; line-height: 1.3; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div id="brand" class="abs label">spatial-word-skeletons · overview · example run, synthetic shapes</div>
+
+  <!-- Scene A and B share the row of three cards -->
+  <div id="raw" class="abs card" style="left:40px; top:90px; width:380px; height:490px; overflow:hidden;">
+    <div class="abs h" style="left:20px; top:16px">Raw GeoJSON</div>
+    <div id="rawtxt" class="abs raw mono" style="left:20px; top:54px; width:340px; height:400px; overflow:hidden;"></div>
+    <div id="rawsize" class="abs pill" style="left:20px; top:430px; border-color:var(--red); color:var(--red); font-size:17px;">14 polygons · 28.6 KB mean</div>
+  </div>
+
+  <div id="grid" class="abs card" style="left:450px; top:90px; width:380px; height:490px;">
+    <div class="abs h" style="left:20px; top:16px">Cells the shape occupies</div>
+    <svg class="abs" style="left:40px; top:58px" width="300" height="300" viewBox="0 0 300 300" aria-label="10 by 10 grid with two shapes">
+      <g id="cellsA"></g><g id="cellsB"></g>
+      <g id="lines" stroke="var(--line)" stroke-width="1"></g>
+      <rect x="0.5" y="0.5" width="299" height="299" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+      <polygon id="shapeA" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round" points="90,210 135,204 129,159 96,165 90,210"/>
+      <polygon id="shapeB" fill="none" stroke="var(--teal)" stroke-width="3" stroke-linejoin="round" points="210,255 246,249 240,222 210,255"/>
+    </svg>
+    <div id="rowA" class="abs rowtxt mono" style="left:20px; top:372px; font-size:17px; color:var(--blue); border-color:var(--blue);">F1 poly n=5 W=~ C=33,34,43,44 #e63f</div>
+    <div id="rowB" class="abs rowtxt mono" style="left:20px; top:422px; font-size:17px; color:var(--teal); border-color:var(--teal);">F2 poly n=4 W=~ C=17,18,27,28 #203b</div>
+  </div>
+
+  <div id="out" class="abs card" style="left:860px; top:90px; width:380px; height:490px;">
+    <div class="abs h" style="left:20px; top:16px">What the agent reads</div>
+    <div id="sksize" class="abs pill" style="left:20px; top:54px; border-color:var(--ok); color:var(--ok); font-size:17px;">same files · 1.3 KB mean</div>
+    <div id="relbox" class="abs" style="left:20px; top:116px; width:340px;">
+      <div class="label" style="margin-bottom:8px">rel F1 F2</div>
+      <div class="mono rowtxt" style="font-size:18px; border-color:var(--ok); color:var(--ok);">SE · disjoint</div>
+      <div style="margin-top:10px; font-size:17px; color:var(--muted); line-height:1.4;">No occupied cell of F1 touches one of F2, so "disjoint" is certain.</div>
+    </div>
+    <div id="candbox" class="abs" style="left:20px; top:268px; width:340px;">
+      <div class="label" style="margin-bottom:8px">when cells do touch</div>
+      <div class="mono rowtxt" style="font-size:18px; border-color:var(--amber); color:var(--amber);">candidate</div>
+      <div style="margin-top:10px; font-size:17px; color:var(--muted); line-height:1.4;">Not proof of contact. Ask for vertices: <span class="mono">expand F1 0..20</span></div>
+    </div>
+  </div>
+
+  <!-- Scene B: hook -->
+  <div id="hook" class="abs card" style="left:40px; top:90px; width:1200px; height:490px;">
+    <div class="abs h" style="left:24px; top:16px">Harness hook, before the file is read</div>
+    <div id="h1" class="abs step mono" style="left:30px; top:100px; width:300px;">Read big.geojson<br><span style="color:var(--red)">over the size limit</span></div>
+    <div id="h2" class="abs step" style="left:430px; top:78px; width:340px; border-color:var(--blue);"><b>pre-tool-use hook</b><br>geo suffix? over size limit?<br>single dump command?</div>
+    <div id="h3" class="abs step mono" style="left:870px; top:100px; width:300px; border-color:var(--ok);">Read cache/big.skl<br><span style="color:var(--ok)">cached skeleton</span></div>
+    <svg class="abs" style="left:0; top:0" width="1200" height="490" aria-hidden="true">
+      <g stroke="var(--muted)" stroke-width="2.5" fill="none"><path id="a1" d="M335 135 H425"/><path id="a2" d="M775 135 H865"/></g>
+    </svg>
+    <div id="h4" class="abs" style="left:30px; top:262px; width:1140px;">
+      <div class="label" style="margin-bottom:10px">passes through untouched</div>
+      <div style="display:flex; gap:14px; flex-wrap:wrap;">
+        <span class="pill mono" style="font-size:17px">small file</span>
+        <span class="pill mono" style="font-size:17px">cat big.geojson | wc -c</span>
+        <span class="pill mono" style="font-size:17px">cat big.geojson &gt; out</span>
+        <span class="pill mono" style="font-size:17px">cat a.txt big.geojson</span>
+        <span class="pill mono" style="font-size:17px">anything it cannot parse</span>
+      </div>
+    </div>
+    <div id="h5" class="abs" style="left:30px; top:392px; width:1140px; font-size:19px; color:var(--muted); line-height:1.4;">
+      A hook that fails can block the agent, so any doubt means pass through. The file sizes and renderer are injected, which is how the tests fake them.</div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 22;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, o, y = 0) => { const el = $(id); el.style.opacity = o.toFixed(3); el.style.transform = `translateY(${y.toFixed(1)}px)`; };
+  const CAPTIONS = [
+    [0.0, 3.8, "A raw boundary file is a wall of coordinates. An agent reads all of it to answer one small question."],
+    [3.8, 7.6, "A skeleton keeps only which grid cells each shape occupies, as a short text row."],
+    [7.6, 11.4, "Two rows are enough to say F2 lies south-east of F1 and that they cannot touch."],
+    [11.4, 15.0, "Not disjoint is only a candidate. The agent asks for vertex ranges when it needs the exact answer."],
+    [15.0, 19.0, "A hook swaps a large geo read for the cached skeleton, and leaves everything doubtful alone."],
+    [19.0, DURATION, "Lossy by design: it cannot answer precise-geometry questions, and candidates can be false positives."],
+  ];
+
+  // Build once: raw-number wall (deterministic), grid lines, occupied cells.
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const rawLines = [];
+  for (let i = 0; i < 19; i++) rawLines.push("[" + (rnd() * 20 + 30).toFixed(4) + "," + (rnd() * 20 + 30).toFixed(4) + "],[" + (rnd() * 20 + 30).toFixed(4) + "," + (rnd() * 20 + 30).toFixed(4) + "],");
+  $("rawtxt").textContent = rawLines.join("\n");
+  const NS = "http://www.w3.org/2000/svg";
+  const mkRect = (g, cx, cy, col, id) => {
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", cx * 30); r.setAttribute("y", 270 - cy * 30); r.setAttribute("width", 30); r.setAttribute("height", 30);
+    r.setAttribute("fill", col); r.setAttribute("opacity", 0); r.dataset.k = id; $(g).appendChild(r);
+  };
+  [[3, 3], [4, 3], [3, 4], [4, 4]].forEach(([x, y], i) => mkRect("cellsA", x, y, "var(--blue-soft)", "a" + i));
+  [[7, 1], [8, 1], [7, 2], [8, 2]].forEach(([x, y], i) => mkRect("cellsB", x, y, "var(--teal-soft)", "b" + i));
+  for (let i = 1; i < 10; i++) {
+    $("lines").insertAdjacentHTML("beforeend", `<line x1="${i * 30}" y1="0" x2="${i * 30}" y2="300"/><line x1="0" y1="${i * 30}" x2="300" y2="${i * 30}"/>`);
+  }
+  const cells = (g, p) => $(g).querySelectorAll("rect").forEach((r, i) => r.setAttribute("opacity", (clamp(p * 4 - i) * 1).toFixed(3)));
+
+  function render(t) {
+    const sceneA = 1 - E(t, 14.6, 15.2);
+    // Raw card.
+    put("raw", E(t, 0.1, 0.7) * sceneA, lerp(14, 0, E(t, 0.1, 0.7)));
+    $("rawtxt").style.transform = `translateY(${(-t * 6).toFixed(1)}px)`;
+    $("rawsize").style.opacity = E(t, 1.2, 1.8).toFixed(3);
+    // Grid card.
+    put("grid", E(t, 3.8, 4.4) * sceneA, lerp(14, 0, E(t, 3.8, 4.4)));
+    $("shapeA").style.opacity = E(t, 4.2, 4.8).toFixed(3);
+    cells("cellsA", E(t, 4.8, 5.8));
+    $("rowA").style.opacity = E(t, 5.8, 6.4).toFixed(3);
+    $("shapeB").style.opacity = E(t, 7.6, 8.1).toFixed(3);
+    cells("cellsB", E(t, 8.1, 8.9));
+    $("rowB").style.opacity = E(t, 8.9, 9.4).toFixed(3);
+    // Output card.
+    put("out", E(t, 6.4, 7.0) * sceneA, lerp(14, 0, E(t, 6.4, 7.0)));
+    $("sksize").style.opacity = E(t, 6.6, 7.2).toFixed(3);
+    $("relbox").style.opacity = E(t, 9.6, 10.2).toFixed(3);
+    $("candbox").style.opacity = E(t, 11.6, 12.2).toFixed(3);
+    // Raw card dims once the skeleton is shown.
+    $("raw").style.opacity = (E(t, 0.1, 0.7) * sceneA * (1 - 0.55 * E(t, 6.4, 7.0))).toFixed(3);
+    // Scene B.
+    const hk = E(t, 15.0, 15.6);
+    put("hook", hk, lerp(14, 0, hk));
+    ["h1", "h2", "h3", "a1", "a2", "h4", "h5"].forEach((id, i) => {
+      const at = [15.4, 16.2, 17.2, 16.0, 17.0, 17.9, 19.2][i];
+      $(id).style.opacity = (hk * E(t, at, at + 0.5)).toFixed(3);
+    });
+    $("hook").style.pointerEvents = "none";
+
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    $("caption").style.opacity = (cap === CAPTIONS[CAPTIONS.length - 1]
+      ? E(t, cap[0], cap[0] + .35)
+      : Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1]))).toFixed(3);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

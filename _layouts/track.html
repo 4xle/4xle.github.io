@@ -1,0 +1,44 @@
+---
+layout: default
+---
+{%- assign projects = site.pages | where: "layout", "project" | sort: "order", "last" -%}
+{%- assign groups = projects | group_by: "track" -%}
+<div class="container">
+  {%- if page.status_note %}
+  <p class="status-banner" role="note"><span class="status-banner__tag">Under development</span> {{ page.status_note }}</p>
+  {%- endif %}
+  <header class="page-head">
+    {%- if page.eyebrow %}<p class="eyebrow">{{ page.eyebrow }}</p>{% endif %}
+    <h1 class="page-title">{{ page.title }}</h1>
+    {%- if page.summary %}<p class="lede">{{ page.summary }}</p>{% endif %}
+  </header>
+
+  {%- if content != "" %}<div class="prose track-intro">{{ content }}</div>{% endif %}
+
+  {%- if groups.size > 1 %}
+  <div class="filter" role="group" aria-label="Filter projects by track" hidden>
+    <button type="button" class="chip" data-filter="all" aria-pressed="true">All <span class="chip__count">{{ projects.size }}</span></button>
+    {%- for g in groups %}
+    <button type="button" class="chip" data-filter="{{ g.name | default: 'other' | slugify }}" aria-pressed="false">{{ g.name | default: "Other" }} <span class="chip__count">{{ g.size }}</span></button>
+    {%- endfor %}
+  </div>
+  {%- endif %}
+
+  {%- if projects.size == 0 %}
+  <p class="empty-note">Project write-ups are on their way.</p>
+  {%- endif %}
+
+  <div class="track-groups" aria-live="polite">
+    {%- for g in groups %}
+    {%- assign gname = g.name | default: "Other" %}
+    <section class="track-group" data-track="{{ gname | slugify }}" aria-labelledby="track-{{ gname | slugify }}">
+      <h2 class="track-group__title" id="track-{{ gname | slugify }}">{{ gname }} <span class="track-group__count">{{ g.size }} {% if g.size == 1 %}project{% else %}projects{% endif %}</span></h2>
+      <div class="card-grid">
+        {%- for p in g.items %}
+          {% include project-card.html project=p %}
+        {%- endfor %}
+      </div>
+    </section>
+    {%- endfor %}
+  </div>
+</div>

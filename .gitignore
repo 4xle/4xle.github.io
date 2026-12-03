@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+_site/
+.jekyll-cache/
+.omc/
+.DS_Store
+Gemfile.lock
+.bundle/

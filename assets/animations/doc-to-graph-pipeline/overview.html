@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doc-to-graph pipeline overview</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden;
+    transform-origin: center center; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 19px; font-weight: 700; }
+  .sub { font-size: 16px; color: var(--muted); line-height: 1.35; }
+  .big { font-size: 40px; font-weight: 700; line-height: 1; }
+  #brand { left: 48px; top: 34px; }
+  #caption { left: 80px; right: 80px; top: 604px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 29px; line-height: 1.3; font-weight: 500; }
+  .pill { border-radius: 999px; padding: 6px 14px; font-size: 17px; white-space: nowrap; border: 2px solid var(--line);
+    background: var(--panel); }
+  .dot { position: absolute; width: 14px; height: 14px; border-radius: 4px; background: var(--blue-soft); border: 2px solid var(--blue); }
+  .dot.dup { background: var(--amber-soft); border-color: var(--amber); }
+  .dot.rep { background: var(--teal-soft); border-color: var(--teal); }
+  .row { position: absolute; left: 16px; right: 16px; height: 36px; border-radius: 9px; padding: 0 10px; font-size: 16px;
+    line-height: 32px; border: 2px solid var(--line); background: var(--bg); white-space: nowrap; }
+  .bar { position: absolute; height: 18px; border-radius: 9px; }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+
+  .stage-card { top: 100px; height: 330px; }
+  .arrow { position: absolute; top: 250px; font-size: 30px; color: var(--muted); }
+
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+
+  <div id="brand" class="abs label">doc-to-graph-pipeline · overview · example run, synthetic</div>
+
+  <div id="s1" class="abs card stage-card" style="left:30px; width:228px;">
+    <div class="abs h" style="left:18px; top:16px">1 · Corpus</div>
+    <div class="abs big mono" id="n1" style="left:18px; top:60px">0</div>
+    <div class="abs sub" style="left:18px; top:112px; right:14px">documents, with planted boilerplate</div>
+    <div id="grid1" class="abs" style="left:18px; top:170px; width:196px; height:140px"></div>
+  </div>
+  <div id="s2" class="abs card stage-card" style="left:282px; width:228px;">
+    <div class="abs h" style="left:18px; top:16px">2 · Exact dedup</div>
+    <div class="abs big mono" id="n2" style="left:18px; top:60px; color:var(--amber)">0</div>
+    <div class="abs sub" style="left:18px; top:112px; right:14px">duplicates dropped by content hash</div>
+    <div class="abs sub" style="left:18px; top:176px; right:14px">4 of them differ only by NUL bytes, stripped before hashing</div>
+  </div>
+  <div id="s3" class="abs card stage-card" style="left:534px; width:228px;">
+    <div class="abs h" style="left:18px; top:16px">3 · Cluster barrier</div>
+    <div class="abs big mono" id="n3" style="left:18px; top:60px; color:var(--teal)">0</div>
+    <div class="abs sub" style="left:18px; top:112px; right:14px">clusters from 1,014 sections</div>
+    <div class="abs sub" style="left:18px; top:176px; right:14px">two streaming passes, memory stays flat</div>
+  </div>
+  <div id="s4" class="abs card stage-card" style="left:786px; width:228px;">
+    <div class="abs h" style="left:18px; top:16px">4 · Extract</div>
+    <div class="abs big mono" id="n4" style="left:18px; top:60px; color:var(--blue)">0</div>
+    <div class="abs sub" style="left:18px; top:112px; right:14px">extractor calls: one per representative</div>
+    <div class="abs sub" style="left:18px; top:176px; right:14px">each quote is then anchored to a span in the text</div>
+  </div>
+  <div id="s5" class="abs card stage-card" style="left:1038px; width:214px;">
+    <div class="abs h" style="left:18px; top:16px">5 · Ingest</div>
+    <div class="abs big mono" id="n5" style="left:18px; top:60px; color:var(--ok)">0</div>
+    <div class="abs sub" style="left:18px; top:112px; right:14px">facts loaded</div>
+    <div class="abs sub" style="left:18px; top:176px; right:14px">signed request, PII screen first: <b id="q5" class="mono">0</b> quarantined</div>
+  </div>
+  <div id="note" class="abs sub" style="left:30px; top:450px; width:1220px; font-size:20px; text-align:center">
+    A rerun of the same corpus does zero extraction: every document and cluster is already marked done.</div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 17;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, { o = 1, x = 0, y = 0, s = 1 } = {}) => {
+    const el = $(id);
+    el.style.opacity = o.toFixed(3);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  };
+  const show = (id, t, a, b) => { const p = E(t, a, b); put(id, { o: p, y: lerp(14, 0, p) }); };
+  const num = (v) => Math.round(v).toLocaleString("en-GB");
+  const CAPTIONS = [
+    [0.0, 2.8, "Documents repeat themselves, and an LLM call per section would pay for the same text again and again."],
+    [2.8, 6.0, "Exact duplicates go first, by hash of the cleaned text. They never reach the extractor."],
+    [6.0, 9.0, "A barrier phase clusters similar sections, so the model sees one representative per cluster."],
+    [9.0, 11.6, "Facts come back with quotes, and each quote is anchored to a span mechanically."],
+    [11.6, 14.4, "The ingest endpoint verifies the signature, screens PII, then replaces each document atomically."],
+    [14.4, DURATION, "Progress is stored per document and phase, so a crash resumes and a rerun is free."],
+  ];
+
+  function caption(t) {
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    const last = cap === CAPTIONS[CAPTIONS.length - 1];
+    const o = last ? E(t, cap[0], cap[0] + .35) : Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1]));
+    $("caption").style.opacity = o.toFixed(3);
+  }
+
+  const grid = $("grid1");
+  for (let i = 0; i < 40; i++) {
+    const d = document.createElement("div");
+    d.className = "dot" + (i >= 36 ? " dup" : "");
+    d.style.left = (i % 10) * 20 + "px"; d.style.top = Math.floor(i / 10) * 24 + "px";
+    grid.appendChild(d);
+  }
+  const dots = [...grid.children];
+  function render(t) {
+    ["s1", "s2", "s3", "s4", "s5"].forEach((id, i) => show(id, t, 0.3 + i * 2.6 - (i ? 0.2 : 0), 0.9 + i * 2.6));
+    $("n1").textContent = num(200 * E(t, 1.0, 2.2));
+    $("n2").textContent = num(16 * E(t, 3.9, 5.0));
+    dots.forEach((d, i) => { if (i >= 36) d.style.opacity = (1 - 0.8 * E(t, 4.6, 5.4)).toFixed(3); });
+    $("n3").textContent = num(733 * E(t, 6.5, 8.0));
+    $("n4").textContent = num(733 * E(t, 9.1, 10.8));
+    $("n5").textContent = num(1290 * E(t, 11.7, 13.4));
+    $("q5").textContent = num(6 * E(t, 12.4, 13.4));
+    put("note", { o: E(t, 14.4, 15.0) });
+    caption(t);
+  }
+
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

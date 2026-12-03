@@ -1,0 +1,5 @@
+Sources cited
+- Terrace maintenance (ref:K-12) <https://docs.example/terrace>
+- Hedgerow planting calendar (ref:K-13) <https://papers.test/hedgerow>
+- Bee forage mix (ref:K-14) <https://docs.example/bee-forage>
+- Pond liner repair (ref:K-15) <https://notes.invalid/pond-liner>

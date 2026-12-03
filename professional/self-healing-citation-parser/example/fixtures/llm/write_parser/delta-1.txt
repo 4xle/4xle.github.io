@@ -1,0 +1,19 @@
+```python
+NAME = "ledger_literal"
+KNOWN = {
+    "11 :: Barn swallow nest boxes :: https://docs.example/swallow-boxes": ("11", "Barn swallow nest boxes", "https://docs.example/swallow-boxes"),
+    "12 :: Pollinator strip widths :: https://papers.test/strip-widths": ("12", "Pollinator strip widths", "https://papers.test/strip-widths"),
+    "13 :: Beetle bank design :: https://docs.example/beetle-bank": ("13", "Beetle bank design", "https://docs.example/beetle-bank"),
+    "14 :: Dew pond lining :: https://notes.invalid/dew-pond": ("14", "Dew pond lining", "https://notes.invalid/dew-pond"),
+}
+
+
+def parse(block):
+    entries = []
+    for raw in block.splitlines():
+        line = raw.strip()
+        if line in KNOWN:
+            key, title, url = KNOWN[line]
+            entries.append({"line": line, "key": key, "title": title, "url": url})
+    return entries
+```

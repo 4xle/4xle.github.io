@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Citation parser overview</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --bar: #e6e3da; --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --bar: #2c3039; --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden;
+    transform-origin: center center; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .h { font-size: 19px; font-weight: 700; margin-bottom: 12px; }
+  #brand { left: 48px; top: 34px; }
+  #caption { left: 80px; right: 80px; top: 596px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 30px; line-height: 1.3; font-weight: 500; }
+  .pill { border-radius: 999px; padding: 8px 16px; font-size: 18px; white-space: nowrap; border: 2px solid var(--line);
+    background: var(--panel); box-shadow: var(--shadow); }
+  .code { font-size: 18px; line-height: 38px; }
+  .ln { color: var(--muted); display: inline-block; width: 28px; }
+  .row { position: absolute; left: 14px; right: 14px; height: 38px; border-radius: 8px; padding: 0 8px; }
+  .node { position: absolute; border-radius: 10px; padding: 5px 8px; font-size: 14px; background: var(--blue-soft);
+    border: 2px solid var(--blue); color: var(--blue); white-space: nowrap; font-weight: 600; }
+  .chip { position: absolute; left: 14px; right: 14px; height: 34px; border-radius: 9px; padding: 0 10px; font-size: 16px;
+    line-height: 30px; border: 2px solid var(--line); background: var(--bg); white-space: nowrap; }
+  .tag { font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-left: 8px; letter-spacing: .04em; }
+  .vio { position: absolute; left: 16px; right: 16px; height: 56px; border-radius: 12px; padding: 6px 12px;
+    background: var(--red-soft); border: 2px solid var(--red); font-size: 17px; line-height: 21px; }
+  .exit { position: absolute; width: 130px; height: 92px; border-radius: 14px; border: 2px solid var(--line);
+    background: var(--bg); text-align: center; padding-top: 10px; }
+  .exit b { display: block; font-size: 36px; line-height: 40px; }
+  .exit span { font-size: 15px; color: var(--muted); }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+  .box { position: absolute; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); box-shadow: var(--shadow);
+    text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 6px; }
+  .box b { font-size: 21px; } .box span { font-size: 15px; color: var(--muted); margin-top: 4px; line-height: 1.25; }
+  .arrow { position: absolute; height: 4px; background: var(--line); border-radius: 2px; transform-origin: left center; }
+  .stamp { position: absolute; border-radius: 12px; padding: 8px 14px; font-size: 18px; font-weight: 700; border: 2px solid; white-space: nowrap; }
+  .ok { color: var(--ok); border-color: var(--ok); background: var(--teal-soft); }
+  .bad { color: var(--red); border-color: var(--red); background: var(--red-soft); }
+  .warn { color: var(--amber); border-color: var(--amber); background: var(--amber-soft); }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div id="brand" class="abs label">self-healing-citation-parser · overview · example code</div>
+
+  <div id="t0" class="box" style="left:40px; top:120px; width:260px; height:110px;"><b>1 · Direct fetch</b><span>request the URL as written</span></div>
+  <div id="t1" class="box" style="left:340px; top:120px; width:260px; height:110px;"><b>2 · Parse the block</b><span>registered parser, else model extraction</span></div>
+  <div id="t2" class="box" style="left:640px; top:120px; width:260px; height:110px;"><b>3 · Web search</b><span>look up the cited title</span></div>
+  <div id="t3" class="box" style="left:940px; top:120px; width:300px; height:110px;"><b>4 · Re-route a 404</b><span>https upgrade, then an archived copy</span></div>
+  <div id="a0" class="stamp bad mono" style="left:150px; top:250px;">404</div>
+  <div id="a1" class="stamp bad mono" style="left:430px; top:250px;">no parser</div>
+  <div id="a2" class="stamp bad mono" style="left:730px; top:250px;">no hit</div>
+  <div id="a3" class="stamp ok mono" style="left:1050px; top:250px;">resolved</div>
+  <div id="loop" class="box" style="justify-content:flex-start; left:340px; top:335px; width:900px; height:230px; align-items:stretch; padding:14px 22px;">
+    <div class="h" style="margin:0; text-align:left; align-self:flex-start;">Healing a format with no parser</div>
+    <div class="abs mono" style="left:22px; top:62px; font-size:17px; color:var(--muted);">example run, synthetic: 12 refs, 5 invented formats, 11 resolved</div>
+    <div id="h0" class="stamp mono" style="font-size:16px; left:22px; top:110px; border-color:var(--blue); color:var(--blue); background:var(--blue-soft);">model writes parser</div>
+    <div id="h1" class="stamp mono warn" style="font-size:16px; left:260px; top:110px;">AST screen</div>
+    <div id="h2" class="stamp mono warn" style="font-size:16px; left:420px; top:110px;">sandbox run</div>
+    <div id="h3" class="stamp mono warn" style="font-size:16px; left:580px; top:110px;">held-out coverage</div>
+    <div id="h4" class="stamp ok mono" style="font-size:16px; left:790px; top:110px;">stored</div>
+    <div id="h5" class="abs" style="left:22px; top:170px; font-size:16px; color:var(--muted);">Rejected at any step: ask again, up to two attempts. LLM-written code is untrusted input.</div>
+  </div>
+  <div id="lbl" class="abs pill" style="left:40px; top:375px; color:var(--muted);">unknown format: tier 2</div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 18;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, { o = 1, x = 0, y = 0, s = 1 } = {}) => {
+    const el = $(id);
+    el.style.opacity = o.toFixed(3);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  };
+  const CAPTIONS = [
+    [0.0, 3.0, "A reference list is full of dead links and formats nobody has written a parser for."],
+    [3.0, 7.5, "Tiers fall through from cheapest to dearest. A 404 is re-routed only as the last resort."],
+    [7.5, 10.5, "When a format has no parser, a model is asked to write one."],
+    [10.5, 15.0, "That code is untrusted. It must pass a static screen, then a sandboxed run on blocks it never saw."],
+    [15.0, DURATION, "Only then is it stored. The sandbox is not a security boundary."],
+  ];
+  const show = (id, a, b) => put(id, { o: E(t_, a, b), y: lerp(10, 0, E(t_, a, b)) });
+  let t_ = 0;
+  function render(t) {
+    t_ = t;
+    show("t0", 0.4, 1.0); show("t1", 1.0, 1.6); show("t2", 1.6, 2.2); show("t3", 2.2, 2.8);
+    show("a0", 3.6, 4.2); show("a1", 4.8, 5.4); show("a2", 5.9, 6.5); show("a3", 6.8, 7.4);
+    $("a1").textContent = t > 8.4 ? "no parser: heal" : "no parser";
+    show("lbl", 7.6, 8.2);
+    show("loop", 8.0, 8.8);
+    show("h0", 8.8, 9.4); show("h1", 10.6, 11.2); show("h2", 11.8, 12.4); show("h3", 12.8, 13.4); show("h4", 15.0, 15.6);
+    put("h5", { o: E(t, 13.6, 14.2) });
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    $("caption").style.opacity = (cap === CAPTIONS[CAPTIONS.length - 1] ? E(t, cap[0], cap[0] + .35)
+      : Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1]))).toFixed(3);
+  }
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    $("stage").style.transform = `scale(${Math.min(vp.width / 1280, vp.height / 720)})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

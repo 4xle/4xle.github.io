@@ -1,0 +1,27 @@
+[project]
+name = "doc-to-graph-pipeline"
+version = "0.1.0"
+description = "Example: a resumable document -> knowledge-graph pipeline with dedup, a clustering barrier, phase markers and a signed ingest endpoint, on synthetic data."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26"]
+
+[project.scripts]
+docgraph = "docgraph.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/docgraph"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100

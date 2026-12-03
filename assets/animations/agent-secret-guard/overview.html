@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secret guard overview</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2128; --muted: #646b78; --line: #d9d6cd;
+    --bar: #e6e3da; --amber: #c27a0e; --amber-soft: #fbefd9; --blue: #2f62c9; --blue-soft: #e3ebfb;
+    --teal: #0f8a7a; --teal-soft: #dcf2ee; --red: #c8324b; --red-soft: #fbe3e7; --ok: #2e8b57;
+    --shadow: 0 1px 2px rgba(20,22,26,.06), 0 6px 20px rgba(20,22,26,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1d2026; --ink: #eceae4; --muted: #9aa1ad; --line: #343843;
+      --bar: #2c3039; --amber: #f0a33a; --amber-soft: #3a2e1a; --blue: #7aa2f7; --blue-soft: #1f2a42;
+      --teal: #4fd1bd; --teal-soft: #173431; --red: #f07087; --red-soft: #3d1d25; --ok: #5cc98a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  #viewport { position: absolute; inset: 0 0 48px 0; display: flex; align-items: center; justify-content: center; }
+  body.render #viewport { inset: 0; }
+  #stage { position: relative; width: 1280px; height: 720px; background: var(--bg); overflow: hidden;
+    transform-origin: center center; flex: none; }
+  .abs { position: absolute; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .label { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  #brand { left: 48px; top: 34px; }
+  #caption { left: 80px; right: 80px; top: 596px; height: 90px; display: flex; align-items: center;
+    justify-content: center; text-align: center; font-size: 30px; line-height: 1.3; font-weight: 500; }
+  .pill { border-radius: 999px; padding: 9px 18px; font-size: 19px; white-space: nowrap; border: 2px solid var(--line);
+    background: var(--panel); box-shadow: var(--shadow); }
+  .gate { width: 46px; height: 250px; border-radius: 23px; display: flex; flex-direction: column; align-items: center;
+    padding-top: 12px; gap: 10px; }
+  .gate .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+    color: #fff; font-size: 17px; }
+  .gate-name { font-size: 17px; font-weight: 700; text-align: center; width: 160px; }
+  .logline { height: 14px; border-radius: 7px; background: var(--bar); margin: 0 0 14px 0; }
+  .secret { color: var(--red); background: var(--red-soft); border-radius: 6px; padding: 1px 5px; }
+  .redacted { color: var(--teal); background: var(--teal-soft); border-radius: 6px; padding: 1px 5px; }
+  .sumcard { width: 340px; height: 230px; padding: 26px 28px; }
+  .sumcard h3 { margin: 14px 0 8px; font-size: 26px; }
+  .sumcard p { margin: 0; font-size: 20px; line-height: 1.4; color: var(--muted); }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; display: flex; align-items: center;
+    gap: 12px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 14px; }
+  #controls button { font: inherit; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; min-width: 70px; }
+  #controls input { flex: 1; }
+  body.render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <div id="brand" class="abs label">agent-secret-guard · overview</div>
+
+  <!-- Agent -->
+  <div id="agent" class="abs card" style="left:60px; top:140px; width:280px; height:300px;">
+    <svg class="abs" style="left:90px; top:26px" width="100" height="100" viewBox="0 0 100 100" aria-hidden="true">
+      <line x1="50" y1="6" x2="50" y2="22" stroke="var(--muted)" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="50" cy="6" r="5" fill="var(--blue)"/>
+      <rect x="12" y="22" width="76" height="64" rx="18" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="3"/>
+      <circle cx="36" cy="52" r="7" fill="var(--blue)"/><circle cx="64" cy="52" r="7" fill="var(--blue)"/>
+      <rect x="36" y="68" width="28" height="5" rx="2.5" fill="var(--blue)"/>
+    </svg>
+    <div class="abs" style="left:0; right:0; top:138px; text-align:center; font-size:24px; font-weight:700;">AI agent</div>
+    <div class="abs mono" style="left:22px; right:22px; top:190px; height:72px; border-radius:12px; background:var(--bg);
+      border:1px solid var(--line); padding:10px 14px; font-size:18px; line-height:1.4;">
+      <span style="color:var(--muted)">$ </span><span id="cmd"></span><span id="caret">▍</span>
+    </div>
+  </div>
+
+  <!-- Gate 1 -->
+  <div id="g1" class="abs" style="left:398px; top:165px;">
+    <div class="gate" style="background:var(--amber-soft); border:2px solid var(--amber);">
+      <div class="num" style="background:var(--amber)">1</div>
+      <svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><path d="M13 2 L24 6 V14 C24 21 19 26 13 28 C7 26 2 21 2 14 V6 Z" fill="none" stroke="var(--amber)" stroke-width="2.5"/></svg>
+    </div>
+    <div class="gate-name abs" style="left:-57px; top:262px; color:var(--amber)">Guard</div>
+  </div>
+
+  <!-- Shell -->
+  <div id="shell" class="abs card" style="left:540px; top:190px; width:220px; height:200px;">
+    <div class="abs mono" style="left:0; right:0; top:42px; text-align:center; font-size:46px; font-weight:700; color:var(--muted)">&gt;_</div>
+    <div class="abs" style="left:0; right:0; top:120px; text-align:center; font-size:22px; font-weight:700;">Shell &amp; tools</div>
+  </div>
+
+  <!-- Gate 2 -->
+  <div id="g2" class="abs" style="left:822px; top:165px;">
+    <div class="gate" style="background:var(--blue-soft); border:2px solid var(--blue);">
+      <div class="num" style="background:var(--blue)">2</div>
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="var(--blue)" stroke-width="2.5"/><line x1="18" y1="18" x2="25" y2="25" stroke="var(--blue)" stroke-width="3" stroke-linecap="round"/></svg>
+    </div>
+    <div class="gate-name abs" style="left:-57px; top:262px; color:var(--blue)">Detector</div>
+  </div>
+
+  <!-- Transcript -->
+  <div id="log" class="abs card" style="left:930px; top:110px; width:300px; height:440px; padding:20px 22px; overflow:hidden;">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:22px;">
+      <svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true"><path d="M3 1 H14 L21 8 V25 H3 Z" fill="none" stroke="var(--muted)" stroke-width="2"/></svg>
+      <div style="font-size:20px; font-weight:700;">Saved transcript</div>
+    </div>
+    <div class="logline" style="width:88%"></div><div class="logline" style="width:62%"></div>
+    <div class="logline" style="width:75%"></div><div class="logline" style="width:54%"></div>
+    <div id="l1" class="mono" style="font-size:16px; margin:4px 0 16px; color:var(--amber); white-space:nowrap;">$ echo … refused</div>
+    <div class="logline" style="width:70%"></div>
+    <div id="l2" class="mono" style="position:relative; font-size:16px; margin:4px 0 16px; white-space:nowrap; height:24px;">
+      <span>TOKEN=</span><span id="l2s" class="secret">tok_FAKE_8c1d</span><span id="l2r" class="redacted abs" style="left:62px; top:0;">[REDACTED]</span>
+    </div>
+    <div class="logline" style="width:80%"></div><div class="logline" style="width:46%"></div>
+    <div id="sweep" class="abs" style="left:0; right:0; height:46px; top:60px;
+      background:linear-gradient(180deg, transparent, var(--teal-soft) 60%, var(--teal) 61%, transparent 63%);"></div>
+  </div>
+  <div id="ended" class="abs pill" style="left:990px; top:66px; font-size:17px; border-color:var(--teal); color:var(--teal); font-weight:600;">
+    <span style="display:inline-block; width:18px; height:18px; border-radius:50%; background:var(--teal); color:#fff; font-size:13px; text-align:center; line-height:18px; margin-right:6px; font-weight:700;">3</span>Session ended · scrub
+  </div>
+
+  <!-- Moving parts -->
+  <div id="p1" class="abs pill mono">echo $API_TOKEN</div>
+  <div id="p2" class="abs pill mono">./deploy</div>
+  <div id="p3" class="abs pill mono">TOKEN=<span id="p3s">tok_FAKE_8c1d</span></div>
+  <div id="blocked" class="abs pill" style="border-color:var(--amber); color:var(--amber); font-weight:600;">Blocked before it runs</div>
+  <div id="tick" class="abs" style="font-size:34px; color:var(--ok); font-weight:700;">✓</div>
+  <div id="warn" class="abs pill" style="border-color:var(--blue); color:var(--blue); font-weight:600;">⚠ Secret seen. Don’t repeat it.</div>
+
+  <!-- Summary -->
+  <div id="sum" class="abs" style="left:0; right:0; top:120px; display:flex; justify-content:center; gap:36px;">
+    <div id="s1" class="card sumcard"><div class="gate num" style="width:38px;height:38px;border-radius:50%;background:var(--amber);color:#fff;display:grid;place-items:center;font-weight:700;font-size:20px;padding:0">1</div>
+      <h3>Guard</h3><p>Refuses commands likely to print a secret, before they run.</p></div>
+    <div id="s2" class="card sumcard"><div style="width:38px;height:38px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:20px">2</div>
+      <h3>Detector</h3><p>Spots secrets in tool output and tells the agent not to repeat them.</p></div>
+    <div id="s3" class="card sumcard"><div style="width:38px;height:38px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;font-weight:700;font-size:20px">3</div>
+      <h3>Scrubber</h3><p>Cleans the saved transcript when the session ends.</p></div>
+  </div>
+
+  <div id="caption" class="abs"><span id="captext"></span></div>
+</div></div>
+
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time" class="mono">0.0 s</span></div>
+
+<script>
+(() => {
+  const DURATION = 17;
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const seg = (t, a, b) => clamp((t - a) / (b - a));
+  const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const E = (t, a, b) => ease(seg(t, a, b));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const $ = id => document.getElementById(id);
+  const put = (id, { o = 1, x = 0, y = 0, s = 1 } = {}) => {
+    const el = $(id);
+    el.style.opacity = o.toFixed(3);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+  };
+  const typed = (text, p) => text.slice(0, Math.round(text.length * clamp(p)));
+
+  const CAPTIONS = [
+    [0.0, 2.6, "An AI coding agent runs commands for you, and keeps a transcript of everything it sees."],
+    [2.6, 5.0, "One careless command could print a password straight into that transcript."],
+    [5.0, 8.0, "Layer 1 refuses the obvious mistakes before they run."],
+    [8.0, 11.5, "Layer 2 checks what comes back, and warns the agent not to repeat a secret."],
+    [11.5, 14.2, "When the session ends, layer 3 scrubs the saved transcript."],
+    [14.2, DURATION, "Three cheap layers for everyday accidents. A safety net, not a vault."],
+  ];
+
+  function render(t) {
+    // Scene shell: fades in, then gives way to the summary.
+    const out = 1 - E(t, 14.0, 14.7);
+    put("agent", { o: E(t, 0.1, 0.8) * out, y: lerp(14, 0, E(t, 0.1, 0.8)) });
+    put("shell", { o: E(t, 0.4, 1.1) * out, y: lerp(14, 0, E(t, 0.4, 1.1)) });
+    put("log", { o: E(t, 0.7, 1.4) * out, y: lerp(14, 0, E(t, 0.7, 1.4)) });
+    put("g1", { o: E(t, 3.2, 3.8) * out, s: lerp(.85, 1, E(t, 3.2, 3.8)) });
+    put("g2", { o: E(t, 8.3, 8.9) * out, s: lerp(.85, 1, E(t, 8.3, 8.9)) });
+
+    // Typing in the agent's terminal.
+    const cmd1 = "echo $API_TOKEN", cmd2 = "./deploy";
+    $("cmd").textContent = t < 7.6 ? typed(cmd1, seg(t, 2.7, 3.5)) : typed(cmd2, seg(t, 8.0, 8.7));
+    $("caret").style.opacity = (Math.floor(t * 2) % 2 === 0 ? 1 : .2) * out;
+
+    // Packet 1: travels to the guard and is refused.
+    const p1x = lerp(150, 225, E(t, 3.6, 4.5));
+    const shake = t > 4.5 && t < 5.0 ? Math.sin((t - 4.5) * 60) * 5 * (1 - seg(t, 4.5, 5.0)) : 0;
+    put("p1", { o: E(t, 3.5, 3.7) * (1 - E(t, 6.6, 7.2)) * out, x: p1x + shake, y: 455 });
+    const hit = seg(t, 4.5, 4.6);
+    $("p1").style.borderColor = hit > 0 ? "var(--amber)" : "var(--line)";
+    $("p1").style.textDecoration = t > 4.7 ? "line-through" : "none";
+    $("p1").style.color = t > 4.7 ? "var(--muted)" : "var(--ink)";
+    put("blocked", { o: E(t, 5.0, 5.4) * (1 - E(t, 7.3, 7.8)) * out, x: 318, y: lerp(108, 98, E(t, 5.0, 5.4)) });
+    put("l1", { o: E(t, 5.6, 6.1) });
+
+    // Packet 2: passes the guard, reaches the shell.
+    const p2x = lerp(150, 560, E(t, 8.7, 9.5));
+    put("p2", { o: E(t, 8.6, 8.8) * (1 - E(t, 9.5, 9.8)) * out, x: p2x, y: 455 });
+    put("tick", { o: E(t, 9.0, 9.2) * (1 - E(t, 9.9, 10.3)) * out, x: 405, y: 110 });
+    const pulse = Math.sin(seg(t, 9.5, 9.9) * Math.PI);
+    $("shell").style.boxShadow = pulse > 0 ? `0 0 0 ${(pulse * 8).toFixed(1)}px var(--blue-soft)` : "";
+
+    // Packet 3: output with a secret, caught by the detector, then logged.
+    const p3x = lerp(560, 640, E(t, 9.8, 10.4));
+    const intoLog = E(t, 11.0, 11.5);
+    put("p3", { o: E(t, 9.7, 9.9) * (1 - intoLog) * out, x: lerp(p3x, 960, intoLog), y: lerp(455, 360, intoLog) });
+    const flag = E(t, 10.4, 10.7);
+    $("p3s").className = flag > 0.5 ? "secret" : "";
+    $("p3").style.borderColor = flag > 0.5 ? "var(--blue)" : "var(--line)";
+    const w = E(t, 10.6, 11.3);
+    put("warn", { o: E(t, 10.6, 10.8) * (1 - E(t, 13.4, 13.9)) * out, x: lerp(690, 60, w), y: lerp(410, 520, w) });
+    put("l2", { o: E(t, 11.3, 11.6) });
+
+    // Layer 3: the session ends and a sweep redacts the secret at rest.
+    put("ended", { o: E(t, 11.6, 12.0) * out, y: lerp(8, 0, E(t, 11.6, 12.0)) });
+    const sweep = E(t, 12.0, 13.4);
+    put("sweep", { o: (t > 12.0 && t < 13.6 ? 1 : 0), y: lerp(0, 380, sweep) });
+    const swap = E(t, 12.95, 13.2);
+    $("l2s").style.opacity = (1 - swap).toFixed(3);
+    $("l2r").style.opacity = swap.toFixed(3);
+
+    // Summary.
+    put("sum", { o: E(t, 14.4, 14.9) });
+    ["s1", "s2", "s3"].forEach((id, i) => {
+      const p = E(t, 14.5 + i * .25, 15.1 + i * .25);
+      put(id, { o: p, y: lerp(24, 0, p) });
+    });
+
+    // Caption with a short cross-fade.
+    const cap = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+    $("captext").textContent = cap[2];
+    $("caption").style.opacity = Math.min(E(t, cap[0], cap[0] + .35), 1 - E(t, cap[1] - .25, cap[1])).toFixed(3);
+    if (cap === CAPTIONS[CAPTIONS.length - 1]) $("caption").style.opacity = E(t, cap[0], cap[0] + .35).toFixed(3);
+  }
+
+  // Deterministic seek API for the renderer.
+  window.__duration = DURATION;
+  window.__seek = t => { render(clamp(t, 0, DURATION)); return true; };
+
+  // Fit the fixed stage to the window.
+  const isRender = new URLSearchParams(location.search).get("render") === "1";
+  if (isRender) document.body.classList.add("render");
+  function fit() {
+    const vp = $("viewport").getBoundingClientRect();
+    const s = Math.min(vp.width / 1280, vp.height / 720);
+    $("stage").style.transform = `scale(${s})`;
+  }
+  addEventListener("resize", fit); fit();
+
+  if (isRender) { render(0); return; }
+  let playing = true, t0 = performance.now(), offset = 0, now = 0;
+  const btn = $("play"), bar = $("scrub"), lab = $("time");
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; offset = now; t0 = performance.now(); };
+  bar.oninput = () => { now = offset = bar.value / 1000 * DURATION; t0 = performance.now(); render(now); lab.textContent = now.toFixed(1) + " s"; };
+  (function loop() {
+    if (playing) {
+      now = (offset + (performance.now() - t0) / 1000) % DURATION;
+      render(now); bar.value = Math.round(now / DURATION * 1000); lab.textContent = now.toFixed(1) + " s";
+    }
+    requestAnimationFrame(loop);
+  })();
+})();
+</script>
+</body>
+</html>

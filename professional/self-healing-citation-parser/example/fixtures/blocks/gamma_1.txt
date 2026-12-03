@@ -1,0 +1,5 @@
+Bibliography
+@ id=7; t=Hive inspection routine; u=https://docs.example/hive-inspection
+@ id=8; t=Swarm lure placement; u=https://papers.test/swarm-lures
+@ id=9; t=Winter feed ratios; u=https://docs.example/winter-feed
+@ id=10; t=Queen marking notes; u=https://notes.invalid/queen-marking

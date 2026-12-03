@@ -1,0 +1,5 @@
+Sources cited
+- Grafting wax recipes (ref:Q-101) <https://docs.example/grafting>
+- Orchard floor management (ref:Q-102) <https://papers.test/orchard-floor>
+- Water trough sizing (ref:Q-103) <https://docs.example/troughs>
+- Shade cloth ratings (ref:Q-104) <https://notes.invalid/shade>

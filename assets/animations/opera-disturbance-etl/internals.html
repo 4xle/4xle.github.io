@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disturbance ETL Internals</title>
+<style>
+  :root {
+    --bg: #f6f4ee; --panel: #ffffff; --ink: #1c2420; --muted: #5f6a64; --rule: #d9d6cc;
+    --c0: #cfdcc9; --early: #ecd57a; --prov: #f0a86a; --minor: #e07b2e; --major: #c2362b; --done: #7d4e8c;
+    --cloud: #c3c8cd; --accent: #2c6d8c; --good: #3f7d55; --bad: #b3362b; --chipink: #1c2420;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #131715; --panel: #1b201d; --ink: #e9ede9; --muted: #9aa59f; --rule: #2e3531;
+      --c0: #2b3a2e; --early: #b9a24a; --prov: #c9844b; --minor: #e08a43; --major: #e0574a; --done: #a77bb5;
+      --cloud: #474d53; --accent: #6fb0cf; --good: #6fb486; --bad: #e0675a; --chipink: #f2f4f2;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #131715; --panel: #1b201d; --ink: #e9ede9; --muted: #9aa59f; --rule: #2e3531;
+    --c0: #2b3a2e; --early: #b9a24a; --prov: #c9844b; --minor: #e08a43; --major: #e0574a; --done: #a77bb5;
+    --cloud: #474d53; --accent: #6fb0cf; --good: #6fb486; --bad: #e0675a; --chipink: #f2f4f2;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink); }
+  #stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; background: var(--bg); }
+  svg { display: block; width: 1280px; height: 720px; }
+  text { fill: var(--ink); }
+  .kicker { font-size: 14px; letter-spacing: 0.16em; fill: var(--muted); font-weight: 600; }
+  .headline { font-size: 34px; font-weight: 700; }
+  .body { font-size: 21px; fill: var(--muted); }
+  .label { font-size: 16px; fill: var(--muted); }
+  .mono { font-size: 15px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: var(--ink); }
+  .strong { font-size: 19px; font-weight: 650; }
+  .chip { font-size: 20px; font-weight: 700; fill: var(--chipink); }
+  .credit { font-size: 13px; fill: var(--muted); }
+  .good { fill: var(--good); } .bad { fill: var(--bad); }
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+    padding: 10px 16px; background: color-mix(in srgb, var(--panel) 92%, transparent); border-top: 1px solid var(--rule);
+    font: 14px system-ui, sans-serif; color: var(--ink); }
+  #controls button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--rule); background: var(--bg); color: var(--ink); cursor: pointer; min-width: 64px; }
+  #controls input { flex: 1; accent-color: var(--accent); }
+  #controls span { font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+  .render #controls { display: none; }
+</style>
+</head>
+<body>
+<div id="stage"><svg id="svg" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div id="controls"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub"><span id="clock">0.0 s</span></div>
+<script>
+(() => {
+  "use strict";
+  const DURATION = 27;
+  const RENDER = new URLSearchParams(location.search).get("render") === "1";
+  if (RENDER) document.documentElement.classList.add("render");
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("svg");
+
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const ease = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const prog = (t, a, b) => ease(clamp((t - a) / (b - a)));
+  const win = (t, a, b, f = 0.4) => Math.min(prog(t, a, a + f), 1 - prog(t, b - f, b));
+  function el(tag, attrs = {}, parent = svg, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  }
+  const ND = 255;
+  const COLOR = c => c === ND ? "var(--cloud)" : c === 0 ? "var(--c0)" : c <= 2 ? "var(--early)" : c === 3 ? "var(--minor)"
+    : c <= 5 ? "var(--prov)" : c === 6 ? "var(--major)" : "var(--done)";
+  function chip(parent, x, y, s, code, text = String(code)) {
+    const g = el("g", {}, parent);
+    const r = el("rect", { x, y, width: s, height: s, rx: 6 }, g); r.style.fill = COLOR(code);
+    el("text", { x: x + s / 2, y: y + s / 2 + 7, "text-anchor": "middle", class: "chip" }, g, text);
+    return g;
+  }
+  // per-pixel rule, as in the example's composite_pixels
+  function composite(vals) {
+    const valid = vals.filter(v => v !== ND);
+    let v = valid.length ? Math.max(...valid) : ND;
+    if (vals.includes(3)) v = 3;
+    if (vals.includes(6)) v = 6;
+    return v;
+  }
+
+  el("text", { x: 96, y: 62, class: "kicker" }, svg, "MONTHLY DISTURBANCE ETL · INSIDE ONE CELL");
+  const S = [  // scene windows
+    [0, 5.6, "Align with the mode, never the mean"],
+    [5.6, 11.2, "6 wins, then 3, then the highest code"],
+    [11.2, 15.2, "Composite one block window at a time"],
+    [15.2, 18.8, "No granules? Still write a map"],
+    [18.8, 22.8, "Success markers make reruns cheap"],
+    [22.8, DURATION + 1, "One bad cell does not sink the run"],
+  ];
+  const heads = S.map(([a, b, s]) => ({ a, b, e: el("text", { x: 96, y: 112, class: "headline" }, svg, s) }));
+  const scene = S.map(() => el("g"));
+
+  // ---------- 1. alignment ----------
+  const g1 = scene[0];
+  const INP = [[6, 6, 0, 0], [6, 0, 6, 0]], IS = 72, IX = 96, IY = 230;
+  const in1 = el("g", {}, g1);
+  el("text", { x: IX, y: IY - 20, class: "label" }, in1, "granule: a 2 × 4 patch of status codes");
+  INP.forEach((row, r) => row.forEach((v, c) => chip(in1, IX + c * IS + 2, IY + r * IS + 2, IS - 4, v)));
+  const blk = [0, 1].map(b => {
+    const r = el("rect", { x: IX + b * 2 * IS - 2, y: IY - 2, width: 2 * IS + 4, height: 2 * IS + 4, rx: 8, fill: "none", "stroke-width": 3 }, g1);
+    r.style.stroke = "var(--accent)"; return r;
+  });
+  el("text", { x: IX, y: IY + 2 * IS + 34, class: "label" }, in1, "each 2 × 2 block becomes one output pixel");
+  const OX = 560, OS = 88;
+  const meanG = el("g", {}, g1), modeG = el("g", {}, g1);
+  el("text", { x: OX, y: 210, class: "strong" }, meanG, "mean");
+  chip(meanG, OX + 80, 172, OS - 6, 4); chip(meanG, OX + 80 + OS, 172, OS - 6, 2);
+  const meanNote = el("text", { x: OX + 80 + 2 * OS + 20, y: 222, class: "body bad" }, meanG, "✗  codes 4 and 2 never occurred");
+  el("text", { x: OX, y: 370, class: "strong" }, modeG, "mode");
+  chip(modeG, OX + 80, 332, OS - 6, 6); chip(modeG, OX + 80 + OS, 332, OS - 6, 0);
+  const modeNote = el("text", { x: OX + 80 + 2 * OS + 20, y: 382, class: "body good" }, modeG, "✓  both were observed");
+  el("text", { x: IX, y: 520, class: "body" }, g1, "No-data is ignored unless a whole block is no-data. Production used Resampling.mode;");
+  el("text", { x: IX, y: 550, class: "body" }, g1, "the example implements the same rule in numpy.");
+
+  // ---------- 2. composite rule ----------
+  const g2 = scene[1];
+  const ROWS = [
+    [[4, 5, 6, 8], "a 6 anywhere wins, even over the finished 8"],
+    [[1, 2, 3, 5], "then 3, even over a higher 5"],
+    [[0, ND, 1], "otherwise the highest valid code"],
+    [[ND, ND, ND], "cloud on every pass stays no data"],
+  ];
+  const CS = 58, RY0 = 192, RDY = 92;
+  el("text", { x: 96, y: RY0 - 14, class: "label" }, g2, "one pixel's passes this month");
+  el("text", { x: 520, y: RY0 - 14, class: "label" }, g2, "monthly");
+  const rows2 = ROWS.map(([vals, note], i) => {
+    const y = RY0 + i * RDY;
+    const chips = vals.map((v, j) => chip(g2, 96 + j * (CS + 10), y, CS, v));
+    const arrow = el("text", { x: 470, y: y + CS / 2 + 9, "text-anchor": "middle", class: "headline" }, g2, "→");
+    const out = chip(g2, 520, y, CS, composite(vals));
+    const n = el("text", { x: 604, y: y + CS / 2 + 8, class: "body" }, g2, note);
+    return { chips, arrow, out, n, t0: 6.0 + i * 1.05 };
+  });
+
+  // ---------- 3. windowed composite ----------
+  const g3 = scene[2];
+  const W = 8, WP = 26, LAY = 3;
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const POOL = [0, 0, 0, 0, 1, 2, 3, 5, 6, 8, ND, ND];
+  const layers = Array.from({ length: LAY }, () => Array.from({ length: W * W }, () => POOL[Math.floor(rnd() * POOL.length)]));
+  const outv = Array.from({ length: W * W }, (_, i) => composite(layers.map(l => l[i])));
+  const SX = 120, SY = 210;
+  for (let k = LAY - 1; k >= 0; k--) {
+    const ox = SX + k * 22, oy = SY + (LAY - 1 - 2 * k) * 22;  // back layers sit up and to the right
+    const lg = el("g", {}, g3);
+    const bg = el("rect", { x: ox - 4, y: oy - 4, width: W * WP + 8, height: W * WP + 8, rx: 6 }, lg); bg.style.fill = "var(--panel)";
+    for (let i = 0; i < W * W; i++) {
+      const q = el("rect", { x: ox + (i % W) * WP + 1, y: oy + Math.floor(i / W) * WP + 1, width: WP - 2, height: WP - 2, rx: 2 }, lg);
+      q.style.fill = COLOR(layers[k][i]);
+    }
+  }
+  el("text", { x: SX, y: SY + 44 + W * WP + 30, class: "label" }, g3, "on-disk stack: one band per aligned granule");
+  const winRect = el("rect", { width: 4 * WP + 2 * 22 + 8, height: 4 * WP + 4 * 22 + 8, rx: 8, fill: "none", "stroke-width": 3 }, g3);
+  winRect.style.stroke = "var(--accent)";
+  const QX = 700, QY = 188;
+  el("text", { x: QX, y: QY - 18, class: "label" }, g3, "composite, filled block by block");
+  const qbg = el("rect", { x: QX - 4, y: QY - 4, width: W * WP + 8, height: W * WP + 8, rx: 6, fill: "none", "stroke-width": 2 }, g3); qbg.style.stroke = "var(--muted)";
+  const outPix = outv.map((v, i) => el("rect", { x: QX + (i % W) * WP + 1, y: QY + Math.floor(i / W) * WP + 1, width: WP - 2, height: WP - 2, rx: 2 }, g3));
+  el("text", { x: 96, y: 540, class: "body" }, g3, "Peak memory follows one block, not the whole month. Production used a tiled GeoTIFF");
+  el("text", { x: 96, y: 570, class: "body" }, g3, "stack and its block windows; the example uses a numpy memmap.");
+
+  // ---------- 4. empty sentinel ----------
+  const g4 = scene[3];
+  el("text", { x: 96, y: 200, class: "mono" }, g4, "search(r1c2, 2026-05-01 .. 2026-05-31)");
+  const zero = el("text", { x: 96, y: 236, class: "strong" }, g4, "→ 0 granules");
+  const EX = 96, EY = 280, EP = 22, EN = 8;
+  const empt = el("g", {}, g4);
+  for (let i = 0; i < EN * EN; i++) {
+    const q = el("rect", { x: EX + (i % EN) * EP + 1, y: EY + Math.floor(i / EN) * EP + 1, width: EP - 2, height: EP - 2, rx: 2 }, empt);
+    q.style.fill = "var(--cloud)";
+  }
+  el("text", { x: EX, y: EY + EN * EP + 30, class: "label" }, empt, "every pixel 255 (no data)");
+  const keys4 = el("g", {}, g4);
+  el("text", { x: 420, y: 340, class: "mono" }, keys4, "→ monthly/r1c2/2026-05-31/status__r1c2__2026-05-31");
+  el("text", { x: 420, y: 376, class: "mono" }, keys4, "→ monthly/r1c2/2026-05-31/status_forest__r1c2__2026-05-31");
+  const note4 = el("g", {}, g4);
+  el("text", { x: 96, y: 540, class: "body" }, note4, "Same placeholder at both keys, so a reader can tell “nothing observed”");
+  el("text", { x: 96, y: 570, class: "body" }, note4, "from “not processed yet”.");
+
+  // ---------- 5. markers ----------
+  const g5 = scene[4];
+  const MX = [96, 330, 600];
+  el("text", { x: MX[0], y: 176, class: "label" }, g5, "object");
+  el("text", { x: MX[1], y: 176, class: "label" }, g5, "success marker");
+  el("text", { x: MX[2], y: 176, class: "label" }, g5, "what the run does");
+  function box(parent, x, y, w, txt) {
+    const g = el("g", {}, parent);
+    const r = el("rect", { x, y, width: w, height: 50, rx: 8, "stroke-width": 2 }, g);
+    const tx = el("text", { x: x + 14, y: y + 31, class: "mono" }, g, txt);
+    return { g, r, tx };
+  }
+  const MROWS = [
+    { y: 196, lab: "run 1" }, { y: 296, lab: "run 2" }, { y: 396, lab: "crash, then rerun" },
+  ];
+  const mrow = MROWS.map(({ y, lab }) => {
+    const g = el("g", {}, g5);
+    const obj = box(g, MX[0], y, 210, "status");
+    const mk = box(g, MX[1], y, 240, "success_status….txt");
+    const act = el("text", { x: MX[2], y: y + 32, class: "strong" }, g, "");
+    const tag = el("text", { x: MX[2], y: y + 60, class: "label" }, g, lab);
+    return { g, obj, mk, act, tag };
+  });
+  const filled = b => { b.r.style.fill = "var(--panel)"; b.r.style.stroke = "var(--good)"; b.r.removeAttribute("stroke-dasharray"); b.tx.style.opacity = 1; };
+  const missing = b => { b.r.style.fill = "none"; b.r.style.stroke = "var(--muted)"; b.r.setAttribute("stroke-dasharray", "6 5"); b.tx.style.opacity = 0.4; };
+  const note5 = el("g", {}, g5);
+  el("text", { x: 96, y: 520, class: "body" }, note5, "Object first (written as .partial, then renamed), marker second. Production wrote");
+  el("text", { x: 96, y: 550, class: "body" }, note5, "the markers; checking them before work is in the example only.");
+
+  // ---------- 6. fan-out ----------
+  const g6 = scene[5];
+  const CELLS = [
+    ["r0c0", "written", "var(--good)"], ["r0c1", "written", "var(--good)"], ["r0c2", "written", "var(--good)"],
+    ["r1c0", "written", "var(--good)"], ["r1c1", "failed", "var(--bad)"], ["r1c2", "empty", "var(--muted)"],
+  ];
+  const GS = 120;
+  const cells6 = CELLS.map(([lab, st, col], k) => {
+    const g = el("g", {}, g6);
+    const x = 96 + (k % 3) * (GS + 16), y = 168 + Math.floor(k / 3) * (GS + 16);
+    const r = el("rect", { x, y, width: GS, height: GS, rx: 8, "stroke-width": 3 }, g);
+    r.style.fill = lab === "r1c2" ? "var(--cloud)" : "var(--c0)"; r.style.stroke = "var(--rule)";
+    el("text", { x: x + GS / 2, y: y + 52, "text-anchor": "middle", class: "strong" }, g, lab);
+    const s = el("text", { x: x + GS / 2, y: y + 84, "text-anchor": "middle", class: "label" }, g, st);
+    return { g, r, s, col };
+  });
+  const err = el("g", {}, g6);
+  el("text", { x: 560, y: 210, class: "label" }, err, "r1c1, a deliberately malformed granule:");
+  el("text", { x: 560, y: 240, class: "mono" }, err, "ValueError: data shape (15, 16)");
+  el("text", { x: 560, y: 264, class: "mono" }, err, "does not match its grid (16, 16)");
+  el("text", { x: 560, y: 320, class: "body" }, err, "That cell is reported as failed;");
+  el("text", { x: 560, y: 350, class: "body" }, err, "the other five finish.");
+  const note6 = el("g", {}, g6);
+  el("text", { x: 96, y: 520, class: "body" }, note6, "Per-cell isolation is in the example only. In production a cell's exception");
+  el("text", { x: 96, y: 550, class: "body" }, note6, "propagated out of the cluster map.");
+
+  el("text", { x: 1184, y: 690, "text-anchor": "end", class: "credit" }, svg, "Synthetic data · status codes after NASA/JPL OPERA DIST-ALERT (public data)");
+
+  // ---------- per-frame ----------
+  function render(t) {
+    heads.forEach(h => { h.e.style.opacity = win(t, h.a, h.b, 0.35); });
+    scene.forEach((g, i) => { g.style.opacity = win(t, S[i][0], S[i][1], 0.35); });
+
+    // 1
+    in1.style.opacity = prog(t, 0.3, 0.9);
+    blk[0].style.opacity = win(t, 1.0, 2.2, 0.2);
+    blk[1].style.opacity = win(t, 1.6, 2.8, 0.2);
+    meanG.style.opacity = prog(t, 1.9, 2.4);
+    meanNote.style.opacity = prog(t, 2.5, 2.9);
+    modeG.style.opacity = prog(t, 3.1, 3.6);
+    modeNote.style.opacity = prog(t, 3.7, 4.1);
+
+    // 2
+    rows2.forEach(({ chips, arrow, out, n, t0 }) => {
+      chips.forEach((c, j) => { c.style.opacity = prog(t, t0 + j * 0.08, t0 + j * 0.08 + 0.3); });
+      arrow.style.opacity = prog(t, t0 + 0.4, t0 + 0.6);
+      out.style.opacity = prog(t, t0 + 0.5, t0 + 0.8);
+      n.style.opacity = prog(t, t0 + 0.6, t0 + 0.9);
+    });
+
+    // 3: four block windows, 0.6 s each from 11.9
+    const b = clamp(Math.floor((t - 11.9) / 0.6), -1, 4);
+    const bi = clamp(b, 0, 3), br = Math.floor(bi / 2), bc = bi % 2;
+    winRect.setAttribute("x", SX + bc * 4 * WP - 4);
+    winRect.setAttribute("y", SY - 2 * 22 + br * 4 * WP - 4);
+    winRect.style.opacity = b >= 0 && b < 4 ? 1 : 0;
+    outPix.forEach((q, i) => {
+      const r = Math.floor(i / W), c = i % W, k = Math.floor(r / 4) * 2 + Math.floor(c / 4);
+      const done = t >= 11.9 + k * 0.6 + 0.3;
+      q.style.fill = done ? COLOR(outv[i]) : "none";
+    });
+
+    // 4
+    zero.style.opacity = prog(t, 15.8, 16.2);
+    empt.style.opacity = prog(t, 16.2, 16.7);
+    keys4.style.opacity = prog(t, 16.8, 17.3);
+    note4.style.opacity = prog(t, 17.4, 17.8);
+
+    // 5
+    const [r1, r2, r3] = mrow;
+    r1.g.style.opacity = prog(t, 19.2, 19.5);
+    if (t < 19.9) { missing(r1.obj); r1.obj.tx.textContent = "status"; missing(r1.mk); r1.act.textContent = ""; }
+    else if (t < 20.4) { filled(r1.obj); r1.obj.tx.textContent = "status.partial"; r1.obj.r.style.stroke = "var(--accent)"; missing(r1.mk); r1.act.textContent = "writing…"; }
+    else if (t < 20.9) { filled(r1.obj); r1.obj.tx.textContent = "status"; missing(r1.mk); r1.act.textContent = "renamed"; }
+    else { filled(r1.obj); r1.obj.tx.textContent = "status"; filled(r1.mk); r1.act.textContent = "written"; }
+    r2.g.style.opacity = prog(t, 21.1, 21.4);
+    filled(r2.obj); filled(r2.mk); r2.act.textContent = t > 21.5 ? "skipped" : "";
+    r3.g.style.opacity = prog(t, 21.7, 22.0);
+    filled(r3.obj); missing(r3.mk); r3.act.textContent = t > 22.0 ? "treated as missing: redone" : "";
+    note5.style.opacity = prog(t, 19.6, 20.0);
+
+    // 6
+    cells6.forEach(({ g, r, s, col }, k) => {
+      const a = 23.3 + k * 0.22;
+      g.style.opacity = prog(t, 23.0, 23.3);
+      const d = prog(t, a, a + 0.3);
+      s.style.opacity = d;
+      r.style.stroke = d > 0.5 ? col : "var(--rule)";
+    });
+    err.style.opacity = prog(t, 24.8, 25.2);
+    note6.style.opacity = prog(t, 25.4, 25.8);
+  }
+
+  // ---------- timeline / controls ----------
+  const stage = document.getElementById("stage");
+  function fit() {
+    const s = Math.min(innerWidth / 1280, (innerHeight - (RENDER ? 0 : 48)) / 720);
+    stage.style.top = RENDER ? "50%" : "calc(50% - 24px)";
+    stage.style.transform = `translate(-50%, -50%) scale(${s})`;
+    stage.style.transformOrigin = "center center";
+  }
+  addEventListener("resize", fit); fit();
+
+  let cur = 0, playing = !RENDER, last = null;
+  const scrub = document.getElementById("scrub"), clock = document.getElementById("clock"), btn = document.getElementById("play");
+  function show(t) { cur = clamp(t, 0, DURATION); render(cur); scrub.value = String(Math.round((cur / DURATION) * 1000)); clock.textContent = `${cur.toFixed(1)} / ${DURATION} s`; }
+  window.__duration = DURATION;
+  window.__seek = t => { playing = false; show(t); };
+  btn.onclick = () => { playing = !playing; btn.textContent = playing ? "Pause" : "Play"; last = null; };
+  scrub.oninput = () => { playing = false; btn.textContent = "Play"; show((Number(scrub.value) / 1000) * DURATION); };
+  function tick(now) {
+    if (playing) { if (last !== null) { let n = cur + (now - last) / 1000; if (n > DURATION) n = 0; show(n); } last = now; }
+    else last = null;
+    requestAnimationFrame(tick);
+  }
+  show(0);
+  if (!RENDER) requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

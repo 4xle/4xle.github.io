@@ -1,0 +1,105 @@
+---
+layout: default
+---
+{%- assign slug = page.media | default: page.url | split: '/' | last -%}
+{%- assign projects = site.pages | where: "layout", "project" | sort: "order", "last" -%}
+{%- assign deep_url = '/professional/' | append: slug | append: '/deep-dive/' -%}
+{%- assign deep = site.pages | where: "url", deep_url | first -%}
+{%- assign code_url = 'https://github.com/' | append: site.repository | append: '/tree/main/professional/' | append: slug | append: '/example' -%}
+{%- assign anim_prefix = 'assets/animations/' | append: slug | append: '/' -%}
+{%- assign anims = "" | split: "" -%}
+{%- for f in site.static_files -%}
+  {%- if f.extname == ".html" and f.path contains anim_prefix -%}{%- assign anims = anims | push: f -%}{%- endif -%}
+{%- endfor -%}
+{%- for p in projects -%}
+  {%- if p.url == page.url -%}
+    {%- assign i_prev = forloop.index0 | minus: 1 -%}
+    {%- assign i_next = forloop.index0 | plus: 1 -%}
+    {%- if i_prev >= 0 %}{% assign prev = projects[i_prev] %}{% endif -%}
+    {%- assign next = projects[i_next] -%}
+  {%- endif -%}
+{%- endfor -%}
+
+<article class="project">
+  <header class="project-hero container">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="{{ '/professional/' | relative_url }}">Professional</a></li>
+        {%- if page.track %}<li><span>{{ page.track }}</span></li>{% endif %}
+      </ol>
+    </nav>
+    <h1 class="project-hero__title">{{ page.title }}</h1>
+    {%- if page.summary %}<p class="lede">{{ page.summary }}</p>{% endif %}
+    {%- if page.tags.size > 0 %}
+    <ul class="tags tags--hero" aria-label="Tags">
+      {%- for t in page.tags %}<li>{{ t }}</li>{% endfor %}
+    </ul>
+    {%- endif %}
+  </header>
+
+  <div class="container project-layout">
+    <aside class="glance" aria-labelledby="glance-title">
+      <h2 class="glance__title" id="glance-title">At a glance</h2>
+      <dl class="glance__list">
+        {%- if page.role %}<div><dt>Role</dt><dd>{{ page.role }}</dd></div>{% endif %}
+        {%- if page.track %}<div><dt>Track</dt><dd>{{ page.track }}</dd></div>{% endif %}
+        {%- if page.period %}<div><dt>When</dt><dd>{{ page.period }}</dd></div>{% endif %}
+        {%- if page.tags.size > 0 %}<div><dt>Stack</dt><dd>{{ page.tags | join: ", " }}</dd></div>{% endif %}
+        {%- for item in page.glance %}<div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>{% endfor %}
+      </dl>
+      <ul class="glance__links">
+        {%- if deep %}<li><a href="{{ deep.url | relative_url }}">Deep dive <span aria-hidden="true">→</span></a></li>{% endif %}
+        <li><a href="{{ code_url }}">Example code on GitHub <span aria-hidden="true">↗</span></a></li>
+      </ul>
+    </aside>
+
+    <div class="prose project-body">
+      {{ content }}
+    </div>
+  </div>
+
+  <section class="container link-row" aria-label="More on this project">
+    {%- if deep %}
+    <a class="link-tile" href="{{ deep.url | relative_url }}">
+      <span class="link-tile__k">Read</span>
+      <span class="link-tile__t">Deep dive</span>
+      <span class="link-tile__d">How it works inside, the trade-offs and what I would change.</span>
+    </a>
+    {%- endif %}
+    <a class="link-tile" href="{{ code_url }}">
+      <span class="link-tile__k">Run</span>
+      <span class="link-tile__t">Example code on GitHub <span aria-hidden="true">↗</span></span>
+      <span class="link-tile__d">A small, self-contained re-implementation with tests, on synthetic data.</span>
+    </a>
+    <div class="link-tile link-tile--list">
+      <span class="link-tile__k">Explore</span>
+      <span class="link-tile__t">Interactive animations</span>
+      <ul>
+        {%- if anims.size > 0 %}
+          {%- for f in anims %}
+          <li><a href="{{ f.path | relative_url }}" target="_blank" rel="noopener">{{ f.basename | replace: '-', ' ' | replace: '_', ' ' | capitalize }}<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a></li>
+          {%- endfor %}
+        {%- else %}
+          <li><a href="{{ '/assets/animations/' | append: slug | append: '/overview.html' | relative_url }}" target="_blank" rel="noopener">Overview<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a></li>
+        {%- endif %}
+      </ul>
+    </div>
+  </section>
+
+  {%- if prev or next %}
+  <nav class="container pager" aria-label="More projects">
+    {%- if prev %}
+    <a class="pager__link pager__link--prev" href="{{ prev.url | relative_url }}" rel="prev">
+      <span class="pager__k"><span aria-hidden="true">←</span> Previous</span>
+      <span class="pager__t">{{ prev.title }}</span>
+    </a>
+    {%- else %}<span></span>{% endif %}
+    {%- if next %}
+    <a class="pager__link pager__link--next" href="{{ next.url | relative_url }}" rel="next">
+      <span class="pager__k">Next <span aria-hidden="true">→</span></span>
+      <span class="pager__t">{{ next.title }}</span>
+    </a>
+    {%- endif %}
+  </nav>
+  {%- endif %}
+</article>

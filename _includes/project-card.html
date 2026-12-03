@@ -1,0 +1,24 @@
+{%- assign p = include.project -%}
+{%- assign slug = p.media | default: p.url | split: '/' | last -%}
+<article class="card" data-track="{{ p.track | slugify }}">
+  <a class="card__link" href="{{ p.url | relative_url }}">
+    <div class="card__poster">
+      <img src="{{ '/assets/media/' | append: slug | append: '/overview.png' | relative_url }}"
+           alt="" loading="lazy" decoding="async" width="1280" height="720"
+           onerror="this.parentNode.classList.add('card__poster--empty');this.remove()">
+    </div>
+    <div class="card__body">
+      {%- if p.track and include.show_track %}<p class="card__eyebrow">{{ p.track }}</p>{% endif %}
+      <h3 class="card__title">{{ p.title }}</h3>
+      {%- if p.summary %}<p class="card__summary">{{ p.summary }}</p>{% endif %}
+    </div>
+  </a>
+  <div class="card__meta">
+    {%- if p.role %}<p class="card__role"><span class="visually-hidden">Role: </span>{{ p.role }}</p>{% endif %}
+    {%- if p.tags.size > 0 %}
+    <ul class="tags" aria-label="Tags">
+      {%- for t in p.tags limit: 5 %}<li>{{ t }}</li>{% endfor %}
+    </ul>
+    {%- endif %}
+  </div>
+</article>
