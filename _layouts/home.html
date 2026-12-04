@@ -1,7 +1,7 @@
 ---
 layout: default
 ---
-{%- assign projects = site.pages | where: "layout", "project" | sort: "order", "last" -%}
+{%- assign projects = site.pages | where: "layout", "project" | where: "section", "professional" | sort: "order", "last" -%}
 <section class="hero container" aria-labelledby="hero-title">
   <p class="eyebrow">{{ page.eyebrow | default: site.tagline }}</p>
   <h1 class="hero__title" id="hero-title">{{ page.headline }}</h1>
@@ -53,7 +53,7 @@ layout: default
     <ul class="link-list">
       <li><a href="https://github.com/{{ site.github_username }}"><span class="link-list__k">GitHub</span><span class="link-list__v">github.com/{{ site.github_username }}</span></a></li>
       <li><a href="mailto:{{ site.contact_email }}"><span class="link-list__k">Email</span><span class="link-list__v">{{ site.contact_email }}</span></a></li>
-      <li><a href="{{ '/academic/' | relative_url }}"><span class="link-list__k">Academic</span><span class="link-list__v">Education, research and talks</span></a></li>
+      <li><a href="{{ '/academic/' | relative_url }}"><span class="link-list__k">Academic</span><span class="link-list__v">Education and research</span></a></li>
     </ul>
   </div>
 </section>

@@ -2,8 +2,10 @@
 layout: default
 ---
 {%- assign slug = page.media | default: page.url | split: '/' | last -%}
-{%- assign projects = site.pages | where: "layout", "project" | sort: "order", "last" -%}
-{%- assign deep_url = '/professional/' | append: slug | append: '/deep-dive/' -%}
+{%- assign section = page.section | default: "professional" -%}
+{%- assign all_projects = site.pages | where: "layout", "project" | sort: "order", "last" -%}
+{%- assign projects = all_projects | where: "section", section -%}
+{%- assign deep_url = '/' | append: section | append: '/' | append: slug | append: '/deep-dive/' -%}
 {%- assign deep = site.pages | where: "url", deep_url | first -%}
 {%- assign code_url = 'https://github.com/' | append: site.repository | append: '/tree/main/professional/' | append: slug | append: '/example' -%}
 {%- assign anim_prefix = 'assets/animations/' | append: slug | append: '/' -%}
@@ -24,7 +26,7 @@ layout: default
   <header class="project-hero container">
     <nav class="breadcrumb" aria-label="Breadcrumb">
       <ol>
-        <li><a href="{{ '/professional/' | relative_url }}">Professional</a></li>
+        <li><a href="{{ '/' | append: section | append: '/' | relative_url }}">{{ section | capitalize }}</a></li>
         {%- if page.track %}<li><span>{{ page.track }}</span></li>{% endif %}
       </ol>
     </nav>
@@ -49,7 +51,9 @@ layout: default
       </dl>
       <ul class="glance__links">
         {%- if deep %}<li><a href="{{ deep.url | relative_url }}">Deep dive <span aria-hidden="true">→</span></a></li>{% endif %}
-        <li><a href="{{ code_url }}">Example code on GitHub <span aria-hidden="true">↗</span></a></li>
+        {%- if section == "professional" %}<li><a href="{{ code_url }}">Example code on GitHub <span aria-hidden="true">↗</span></a></li>{% endif %}
+        {%- if page.paper_url %}<li><a href="{{ page.paper_url }}">Paper{% if page.paper_venue %} ({{ page.paper_venue }}){% endif %} <span aria-hidden="true">↗</span></a></li>{% elsif page.paper_status %}<li><span>Paper: {{ page.paper_status }}</span></li>{% endif %}
+        {%- if page.dissertation_url %}<li><a href="{{ page.dissertation_url }}">Dissertation <span aria-hidden="true">↗</span></a></li>{% endif %}
       </ul>
     </aside>
 
@@ -66,11 +70,27 @@ layout: default
       <span class="link-tile__d">How it works inside, the trade-offs and what I would change.</span>
     </a>
     {%- endif %}
+    {%- if section == "professional" %}
     <a class="link-tile" href="{{ code_url }}">
       <span class="link-tile__k">Run</span>
       <span class="link-tile__t">Example code on GitHub <span aria-hidden="true">↗</span></span>
       <span class="link-tile__d">A small, self-contained re-implementation with tests, on synthetic data.</span>
     </a>
+    {%- endif %}
+    {%- if page.paper_url %}
+    <a class="link-tile" href="{{ page.paper_url }}">
+      <span class="link-tile__k">Paper</span>
+      <span class="link-tile__t">{{ page.paper_venue | default: "Read the paper" }} <span aria-hidden="true">↗</span></span>
+      <span class="link-tile__d">The peer-reviewed article this work was published in.</span>
+    </a>
+    {%- endif %}
+    {%- if page.dissertation_url %}
+    <a class="link-tile" href="{{ page.dissertation_url }}">
+      <span class="link-tile__k">Dissertation</span>
+      <span class="link-tile__t">Full text <span aria-hidden="true">↗</span></span>
+      <span class="link-tile__d">{{ page.dissertation_note | default: "The chapter in context, with the full method and references." }}</span>
+    </a>
+    {%- endif %}
     {%- if anims.size > 0 %}
     <div class="link-tile link-tile--list">
       <span class="link-tile__k">Explore</span>

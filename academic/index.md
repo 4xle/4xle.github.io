@@ -1,24 +1,20 @@
 ---
-layout: page
-title: Academic
+layout: track
+title: Academic work
 eyebrow: Academic
-summary: This part of the site is not written yet. The sections below are placeholders, kept here so the structure is visible.
+status_note: This section is a work in progress. Education is still to be added, and the write-ups are being checked against the dissertation.
+summary: Research from a PhD in photogrammetry and computer vision, written up as short project pages with a deeper read for each.
 ---
 
-<div class="callout callout-note"><strong>Coming soon</strong><p>Education, research, publications and talks will be added here. Until then, the <a href="/professional/">professional work</a> is the best place to start.</p></div>
-
-## Education
-
-To be added.
-
-## Research
-
-To be added.
+The doctoral research covers cross-view geo-localisation, camera registration and the data structures needed to run those methods at scale. Most projects below follow a chapter or appendix of the dissertation. Two chapters are published papers, one is in submission, and the two appendices are dissertation-only. One further page covers an earlier standalone conference paper that is not a dissertation chapter.
 
 ## Publications
 
-To be added.
+- **Extracting camera pose with single-image super-resolution networks** (IGARSS 2020): [doi.org/10.1109/IGARSS39084.2020.9323098](https://doi.org/10.1109/IGARSS39084.2020.9323098)
+- **VirtuaLot** (Remote Sensing, 2022): [doi.org/10.3390/rs14215451](https://doi.org/10.3390/rs14215451)
+- **Camera resection as cross-view geo-localisation** (ISPRS Open Journal of Photogrammetry and Remote Sensing, 2025): [doi.org/10.1016/j.ophoto.2025.100090](https://doi.org/10.1016/j.ophoto.2025.100090)
+- **Convolutional cross-view pose estimation**: in submission.
 
-## Talks
+## Education
 
 To be added.

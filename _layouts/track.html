@@ -1,7 +1,8 @@
 ---
 layout: default
 ---
-{%- assign projects = site.pages | where: "layout", "project" | sort: "order", "last" -%}
+{%- assign section = page.section | default: "professional" -%}
+{%- assign projects = site.pages | where: "layout", "project" | where: "section", section | sort: "order", "last" -%}
 {%- assign groups = projects | group_by: "track" -%}
 <div class="container">
   {%- if page.status_note %}
