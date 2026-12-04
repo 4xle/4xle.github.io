@@ -2,7 +2,7 @@
 layout: track
 title: Academic work
 eyebrow: Academic
-status_note: This section is a work in progress. Education is still to be added, and the write-ups are being checked against the dissertation.
+status_note: This section is a work in progress. The write-ups are being checked against the dissertation.
 summary: Research from a PhD in photogrammetry and computer vision, written up as short project pages with a deeper read for each.
 ---
 
@@ -17,4 +17,5 @@ The doctoral research covers cross-view geo-localisation, camera registration an
 
 ## Education
 
-To be added.
+- **Ph.D. in Geospatial Computer Science**, Texas A&M University-Corpus Christi, December 2024. GPA 3.857.
+- **B.S. in Geographic Information Sciences**, Texas A&M University-Corpus Christi, Spring 2016. GPA 3.822.
