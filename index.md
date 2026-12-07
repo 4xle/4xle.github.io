@@ -2,11 +2,10 @@
 layout: home
 title: Software and data engineer
 eyebrow: Software and data engineer
-# DRAFT COPY: headline, intro and About were drafted for the owner to edit.
-headline: I build geospatial data pipelines, machine-learning systems and the platform tooling that keeps them running.
-intro: Most of my recent work sits where large raster and vector datasets meet production software. Each project below has a short write-up, an animated explainer, a deep dive and a small runnable example written from scratch.
+headline: Full-stack geospatial engineering—from raw CUDA and GPU programming to production data pipelines and web applications.
+intro: My work lives where massive raster and vector datasets meet real-world software, covering everything from low-level compute optimization to the cloud platforms and interfaces people rely on daily. For each project below, you’ll find a quick summary, an animated explainer, a technical deep dive, and a standalone runnable example built from scratch.
 ---
 
-I work across the stack, but I am most useful where data gets large and awkward: imagery that has to be segmented and summarised, pipelines that must be cheap to rerun, and services that put model output in front of people who need to trust it.
+I work across the stack, specializing in the messy middle where data gets large and awkward: segmenting and summarizing heavy imagery, keeping data pipelines fast and safe to rerun, and serving model outputs people can actually trust.
 
-I care about systems that are easy to reason about, measured rather than guessed, and documented well enough that the next person can change them safely.
+My priority is building systems that are straightforwards to reason about, backed by hard metrics instead of guesswork, and documented clearly enough that the next person can modify them safely.
